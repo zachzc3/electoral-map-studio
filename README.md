@@ -8,26 +8,38 @@ a fictional future election, an alternate-history "what if," or just a personal 
 
 ## Features
 
-- **President tab** — real US state shapes (not a cartogram), click to paint a state for
-  the selected party, right-click to clear, double-click for a detail panel (edit electoral
-  votes, include/exclude a state entirely, or set its winner directly)
+- **President tab** — real US state shapes (not a cartogram). A tool bar above the map picks
+  what a tap does: cycle parties, paint one party, clear, or open the detail panel (edit
+  electoral votes, include/exclude a state entirely, or set its winner directly). Desktop
+  shortcuts: right-click clears, double-click opens details; on phones, long-press opens details
+- **Live result** — declares the winner, a 269-269 tie, or a contingent election; shows the
+  fewest states the runner-up needs to flip, the fewest flips that deny the leader a majority,
+  and every state not rated Safe
 - **Fully custom parties** — up to 6, each with its own name, abbreviation, and color
 - **Safe / Likely / Lean / Tilt** confidence grading per state, like a real forecast map
 - **Maine & Nebraska congressional-district splits** modeled as their own 1-EV chips,
   alongside each state's 2 at-large votes
 - **House tab** — 12th Amendment contingent-election simulator (1 vote per state delegation,
-  real 2020-census apportionment, top-3 electoral-vote finishers eligible)
+  real 2020-census apportionment, top-3 electoral-vote finishers eligible). Seeded with each
+  state's real delegation majority at the start of the 119th Congress (30 R, 18 D, CO and MN
+  split); split delegations cast no vote. It names the winner or a deadlock
 - **Senate tab** — 100-seat grid seeded from real current party control, VP contingent-election
-  rules (top-2 eligible), quick scenario presets
+  rules (top-2 eligible, majority of the whole Senate), quick scenario presets
 - Toggling a state out of the election dynamically recomputes electoral votes, House seats,
   and Senate seats everywhere else in the tool
-- State persists in your browser's `localStorage` — no backend, no account, nothing leaves
-  your device
+- **Undo / redo** (Ctrl+Z, Ctrl+Y) for every change
+- **Saved maps** — name and keep as many scenarios as you like (all three tabs)
+- **Share link** — the whole map is packed into the link itself, so it works with no server
+- **Save image** — downloads the map, tally and result as a PNG
+- State persists in your browser's `localStorage` — no backend, no account. Nothing leaves
+  your device unless you share a link
 
 ## Data sources
 
 - 2024 presidential result, 2020-census electoral vote / House apportionment, and current
   Senate party control: verified against public certified results.
+- House delegation majorities: party control of each delegation as seated in January 2025
+  (119th Congress).
 - State shapes: [Blank US Map (states only)](https://commons.wikimedia.org/wiki/File:Blank_US_Map_(states_only).svg),
   public domain, via Wikimedia Commons.
 

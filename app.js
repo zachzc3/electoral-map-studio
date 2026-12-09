@@ -42,6 +42,17 @@ const DEFAULT_DISTRICTS = {
   ME: {atLargeEv:2, districts:[{id:"ME-1",ev:1,winner:"D"},{id:"ME-2",ev:1,winner:"R"}]},
   NE: {atLargeEv:2, districts:[{id:"NE-1",ev:1,winner:"R"},{id:"NE-2",ev:1,winner:"D"},{id:"NE-3",ev:1,winner:"R"}]}
 };
+// Which party holds a majority of each state's U.S. House delegation at the start of the
+// 119th Congress (Jan 2025). "SPLIT" = evenly divided delegation, which casts no vote in a
+// 12th Amendment contingent election. Verified: 30 R, 18 D, 2 split (CO 4-4, MN 4-4).
+const SPLIT = "SPLIT";
+const REAL_HOUSE = {
+  AL:"R",AK:"R",AZ:"R",AR:"R",CA:"D",CO:SPLIT,CT:"D",DE:"D",FL:"R",GA:"R",HI:"D",ID:"R",
+  IL:"D",IN:"R",IA:"R",KS:"R",KY:"R",LA:"R",ME:"D",MD:"D",MA:"D",MI:"R",MN:SPLIT,MS:"R",
+  MO:"R",MT:"R",NE:"R",NV:"D",NH:"D",NJ:"D",NM:"D",NY:"D",NC:"R",ND:"R",OH:"R",OK:"R",
+  OR:"D",PA:"R",RI:"D",SC:"R",SD:"R",TN:"R",TX:"R",UT:"R",VT:"D",VA:"D",WA:"D",WV:"R",
+  WI:"R",WY:"R"
+};
 const MAP_VIEWBOX = "0 0 1020 593";
 // Hand-placed label positions (and, for the 9 small Northeast states, a combined "XX N"
 // callout position instead) lifted from a cleanly hand-drawn reference map, rather than
@@ -98,6 +109,7 @@ let electionMeta = {
 };
 let presidentView = "map"; // "map" | "summary"
 let brushStrength = "safe";
+let brushMode = "cycle"; // "cycle" | "clear" | "details" | a party id (paint that party)
 let assignments = {};    // abbr -> {party, strength}
 let districtStates = {}; // abbr -> {atLargeEv, districts:[{id, ev, winner}]} — any state can opt in
 let evOverrides = {};
@@ -118,7 +130,7 @@ function initDefaults(){
     const abbr=s[1], winner=s[4];
     assignments[abbr] = {party:winner, strength:"safe"};
     included[abbr] = true;
-    houseAssign[abbr] = winner;
+    if(abbr!=="DC") houseAssign[abbr] = REAL_HOUSE[abbr] || winner;
   });
   districtStates = cloneDefaultDistricts();
   STATES.forEach(s=>{
@@ -131,29 +143,62 @@ function initDefaults(){
   });
 }
 
+const STORE_KEY = "electoral_studio_v2";
+function snapshot(){ return {parties,assignments,districtStates,evOverrides,included,houseAssign,senateAssign,electionMeta}; }
+function serial(){ return JSON.stringify(snapshot()); }
+// Applies a saved/shared/undone snapshot. Throws on data that isn't a usable map.
+function applyData(d){
+  if(!d || !Array.isArray(d.parties) || !d.parties.length || typeof d.assignments!=="object") throw new Error("bad map data");
+  parties=d.parties; assignments=d.assignments||{};
+  districtStates = d.districtStates || cloneDefaultDistricts();
+  evOverrides=d.evOverrides||{}; included=d.included||{}; houseAssign=d.houseAssign||{}; senateAssign=d.senateAssign||{};
+  // backward-compatible: older saves won't have these fields yet
+  parties.forEach(p=>{
+    if(p.nominee==null) p.nominee="";
+    if(p.runningMate==null) p.runningMate="";
+    if(p.homeState==null) p.homeState="";
+    if(p.popularVotes===undefined) p.popularVotes=null;
+  });
+  electionMeta = Object.assign({}, electionMeta, d.electionMeta||{});
+  if(brushMode!=="cycle" && brushMode!=="clear" && brushMode!=="details" && !partyOf(brushMode)) brushMode="cycle";
+}
 function loadSaved(){
   try{
-    const raw = localStorage.getItem("electoral_studio_v2");
+    const raw = localStorage.getItem(STORE_KEY);
     if(!raw) return false;
-    const d = JSON.parse(raw);
-    parties=d.parties; assignments=d.assignments;
-    districtStates = d.districtStates || cloneDefaultDistricts();
-    evOverrides=d.evOverrides; included=d.included; houseAssign=d.houseAssign; senateAssign=d.senateAssign;
-    // backward-compatible: older saves won't have these fields yet
-    parties.forEach(p=>{
-      if(p.nominee==null) p.nominee="";
-      if(p.runningMate==null) p.runningMate="";
-      if(p.homeState==null) p.homeState="";
-      if(p.popularVotes===undefined) p.popularVotes=null;
-    });
-    electionMeta = Object.assign({}, electionMeta, d.electionMeta||{});
+    applyData(JSON.parse(raw));
     return true;
   }catch(e){ return false; }
 }
+function persist(s){ try{ localStorage.setItem(STORE_KEY, s||serial()); }catch(e){} }
+
+/* ---------- undo / redo: every save() records a snapshot ---------- */
+let undoStack = [], redoStack = [];
 function save(){
-  try{
-    localStorage.setItem("electoral_studio_v2", JSON.stringify({parties,assignments,districtStates,evOverrides,included,houseAssign,senateAssign,electionMeta}));
-  }catch(e){}
+  const s = serial();
+  if(undoStack[undoStack.length-1]!==s){
+    undoStack.push(s);
+    if(undoStack.length>200) undoStack.shift();
+    redoStack = [];
+  }
+  persist(s);
+  updateHistoryButtons();
+}
+function undo(){
+  if(undoStack.length<2) return;
+  redoStack.push(undoStack.pop());
+  const s = undoStack[undoStack.length-1];
+  applyData(JSON.parse(s)); persist(s); renderAll(); updateHistoryButtons();
+}
+function redo(){
+  if(!redoStack.length) return;
+  const s = redoStack.pop(); undoStack.push(s);
+  applyData(JSON.parse(s)); persist(s); renderAll(); updateHistoryButtons();
+}
+function updateHistoryButtons(){
+  const u = document.getElementById("undoBtn"), r = document.getElementById("redoBtn");
+  if(u) u.disabled = undoStack.length<2;
+  if(r) r.disabled = !redoStack.length;
 }
 
 function evOf(abbr){
@@ -171,14 +216,36 @@ function nextPartyId(curId){
   return parties[(idx+1) % parties.length].id;
 }
 function escapeAttr(s){ return String(s).replace(/"/g,"&quot;"); }
+function esc(s){ return String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+function el(tag, cls, text){ const e=document.createElement(tag); if(cls) e.className=cls; if(text!=null) e.textContent=text; return e; }
+const narrow = ()=>window.matchMedia("(max-width:900px)").matches;
+
+/* ============================== TOAST ============================== */
+let toastTimer = null;
+function toast(msg, action){
+  const t = document.getElementById("toast"); if(!t) return;
+  t.innerHTML = "";
+  t.appendChild(el("span", null, msg));
+  if(action){
+    const b = el("button","toast-btn",action.label);
+    b.addEventListener("click", ()=>{ action.fn(); t.classList.remove("show"); });
+    t.appendChild(b);
+  }
+  t.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(()=>t.classList.remove("show"), action?7000:3500);
+}
 
 /* ============================== TABS ============================== */
 let activeTab = "president";
+function setTab(tab){
+  activeTab = tab;
+  document.querySelectorAll("#tabs .tab-btn").forEach(x=>x.classList.toggle("active", x.dataset.tab===tab));
+  renderAll();
+}
 document.getElementById("tabs").addEventListener("click", e=>{
   const b = e.target.closest(".tab-btn"); if(!b) return;
-  activeTab = b.dataset.tab;
-  document.querySelectorAll(".tab-btn").forEach(x=>x.classList.toggle("active", x===b));
-  renderAll();
+  setTab(b.dataset.tab);
 });
 
 /* ============================== PARTY MANAGER ============================== */
@@ -216,6 +283,159 @@ function renderPartyManager(){
     el.appendChild(add);
   }
   return el;
+}
+
+/* ============================== SAVED MAPS ============================== */
+const SCEN_KEY = "electoral_studio_scenarios";
+function loadScenarios(){ try{ const v = JSON.parse(localStorage.getItem(SCEN_KEY)||"[]"); return Array.isArray(v)?v:[]; }catch(e){ return []; } }
+function storeScenarios(list){ try{ localStorage.setItem(SCEN_KEY, JSON.stringify(list)); return true; }catch(e){ toast("Couldn't save: this browser's storage is full or blocked."); return false; } }
+
+function renderScenarios(){
+  const card = el("div","card");
+  card.appendChild(el("h3",null,"Saved maps"));
+  const form = el("form","scn-form");
+  const inp = el("input","ev-input"); inp.id="scnName"; inp.placeholder="Name this map"; inp.maxLength=60; inp.autocomplete="off";
+  const btn = el("button","scn-save","Save"); btn.type="submit";
+  form.appendChild(inp); form.appendChild(btn);
+  form.addEventListener("submit", e=>{
+    e.preventDefault();
+    const list = loadScenarios();
+    const name = inp.value.trim() || `Map ${list.length+1}`;
+    const existing = list.findIndex(x=>x.name===name);
+    const entry = {name, savedAt:Date.now(), data:snapshot()};
+    if(existing>=0) list[existing]=entry; else list.unshift(entry);
+    if(storeScenarios(list)){ toast(existing>=0?`Updated "${name}"`:`Saved "${name}"`); renderAll(); }
+  });
+  card.appendChild(form);
+
+  const list = loadScenarios();
+  if(!list.length){
+    card.appendChild(el("div","scn-empty","Save the current map (all three tabs) to come back to it later."));
+    return card;
+  }
+  const ul = el("div","scn-list");
+  list.forEach((sc,i)=>{
+    const row = el("div","scn-row");
+    const load = el("button","scn-load");
+    load.innerHTML = `<span class="scn-name">${esc(sc.name)}</span><span class="scn-date">${new Date(sc.savedAt).toLocaleDateString(undefined,{month:"short",day:"numeric"})}</span>`;
+    load.title = "Load this map (Undo brings yours back)";
+    load.addEventListener("click", ()=>{
+      try{ applyData(JSON.parse(JSON.stringify(sc.data))); }catch(e){ toast("That saved map couldn't be read."); return; }
+      selectedState=null; save(); renderAll();
+      toast(`Loaded "${sc.name}"`, {label:"Undo", fn:undo});
+    });
+    const del = el("button","icon-btn","×"); del.title="Delete"; del.setAttribute("aria-label","Delete "+sc.name);
+    del.addEventListener("click", ()=>{
+      const cur = loadScenarios(); const removed = cur.splice(i,1)[0];
+      storeScenarios(cur); renderAll();
+      toast(`Deleted "${removed.name}"`, {label:"Restore", fn:()=>{ const l=loadScenarios(); l.splice(i,0,removed); storeScenarios(l); renderAll(); }});
+    });
+    row.appendChild(load); row.appendChild(del);
+    ul.appendChild(row);
+  });
+  card.appendChild(ul);
+  return card;
+}
+
+/* ============================== SHARE LINK ============================== */
+// The whole map goes in the URL hash (#m=...), deflated where the browser can, so the link
+// works with no server: whoever opens it gets an exact copy, and their own map is one Undo away.
+function b64url(bytes){ let s=""; bytes.forEach(b=>s+=String.fromCharCode(b)); return btoa(s).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,""); }
+function unb64url(str){ const s=atob(str.replace(/-/g,"+").replace(/_/g,"/")); return Uint8Array.from(s, c=>c.charCodeAt(0)); }
+async function encodeShare(){
+  const raw = new TextEncoder().encode(serial());
+  if(window.CompressionStream){
+    const stream = new Blob([raw]).stream().pipeThrough(new CompressionStream("deflate-raw"));
+    return "z"+b64url(new Uint8Array(await new Response(stream).arrayBuffer()));
+  }
+  return "j"+b64url(raw);
+}
+async function decodeShare(code){
+  let bytes = unb64url(code.slice(1));
+  if(code[0]==="z"){
+    const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+    bytes = new Uint8Array(await new Response(stream).arrayBuffer());
+  }
+  return JSON.parse(new TextDecoder().decode(bytes));
+}
+async function shareLink(){
+  let url;
+  try{ url = location.href.split("#")[0] + "#m=" + await encodeShare(); }
+  catch(e){ toast("Couldn't build a link in this browser."); return; }
+  try{ await navigator.clipboard.writeText(url); toast("Link copied. Anyone who opens it sees this exact map."); }
+  catch(e){ showLinkBox(url); }
+}
+function showLinkBox(url){
+  const t = document.getElementById("toast");
+  t.innerHTML = "";
+  t.appendChild(el("span",null,"Copy this link:"));
+  const i = el("input","link-box"); i.value=url; i.readOnly=true;
+  t.appendChild(i); t.classList.add("show"); i.focus(); i.select();
+  clearTimeout(toastTimer); toastTimer = setTimeout(()=>t.classList.remove("show"), 15000);
+}
+async function loadFromHash(){
+  const m = location.hash.match(/^#m=([zj][A-Za-z0-9_-]+)$/);
+  if(!m) return;
+  try{
+    const d = await decodeShare(m[1]);
+    applyData(d); selectedState=null; save(); renderAll();
+    toast("Loaded a shared map.", {label:"Undo", fn:undo});
+  }catch(e){ toast("That share link is damaged or incomplete."); }
+  history.replaceState(null, "", location.pathname + location.search);
+}
+
+/* ============================== IMAGE EXPORT ============================== */
+async function downloadPng(){
+  try{
+    const cs = getComputedStyle(document.documentElement);
+    const v = n => cs.getPropertyValue(n).trim();
+    const colors = {empty:v("--map-empty"), ink:v("--ink"), muted:v("--muted-2"), bg:v("--bg"), sub:v("--muted")};
+    const svg = buildMapSvg(null, colors);
+    const MW = 2040, MH = Math.round(MW*593/1020);
+    svg.setAttribute("xmlns", SVG_NS); svg.setAttribute("width", MW); svg.setAttribute("height", MH);
+    const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(svg)], {type:"image/svg+xml"}));
+    const img = new Image();
+    await new Promise((res,rej)=>{ img.onload=res; img.onerror=rej; img.src=url; });
+    if(document.fonts && document.fonts.ready) await document.fonts.ready;
+
+    const pad = 60, top = 250, W = MW+pad*2, H = top+MH+90;
+    const cv = document.createElement("canvas"); cv.width=W; cv.height=H;
+    const g = cv.getContext("2d");
+    g.fillStyle = colors.bg; g.fillRect(0,0,W,H);
+    g.fillStyle = colors.ink; g.font = '700 56px Fraunces, Georgia, serif'; g.textBaseline="top";
+    g.fillText(electionMeta.title || "Electoral map", pad, 48);
+
+    // tally bar
+    const o = presidentOutcome();
+    const shown = o.ranked.filter(p=>(o.totals[p.id]||0)>0);
+    const barY = 140, barH = 64, barW = W-pad*2;
+    g.fillStyle = colors.empty; g.fillRect(pad, barY, barW, barH);
+    let x = pad;
+    shown.forEach(p=>{
+      const w = barW*(o.totals[p.id]/Math.max(1,o.grandTotal));
+      g.fillStyle = p.color; g.fillRect(x, barY, w, barH);
+      if(w>90){ g.fillStyle="#fff"; g.font='700 34px "IBM Plex Sans", Arial, sans-serif'; g.textBaseline="middle"; g.fillText(`${p.abbr} ${o.totals[p.id]}`, x+18, barY+barH/2); }
+      x += w;
+    });
+    g.strokeStyle = colors.ink; g.lineWidth = 3; g.beginPath(); g.moveTo(pad+barW/2, barY-10); g.lineTo(pad+barW/2, barY+barH+10); g.stroke();
+    g.fillStyle = colors.sub; g.font='500 28px "IBM Plex Sans", Arial, sans-serif'; g.textBaseline="top"; g.textAlign="right";
+    const res = o.winner ? `${o.winner.nominee||o.winner.name} wins · ${o.need} to win` : (o.unassigned>0 ? `${o.unassigned} undecided · ${o.need} to win` : `No majority · ${o.need} to win`);
+    g.fillText(res, W-pad, 52+10); g.textAlign="left";
+
+    g.drawImage(img, pad, top, MW, MH);
+    URL.revokeObjectURL(url);
+    g.fillStyle = colors.sub; g.font='400 26px "IBM Plex Sans", Arial, sans-serif';
+    g.fillText("Made with Electoral Map Studio · zachzc3.github.io/electoral-map-studio", pad, H-56);
+
+    cv.toBlob(blob=>{
+      if(!blob){ toast("Couldn't create the image."); return; }
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = (electionMeta.title||"electoral-map").replace(/[^a-z0-9]+/gi,"-").replace(/^-|-$/g,"").toLowerCase()+".png";
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(()=>URL.revokeObjectURL(a.href), 4000);
+    }, "image/png");
+  }catch(e){ toast("Couldn't create the image in this browser."); }
 }
 
 // Optional per-party/global fields that only matter for the Wikipedia-style Summary view —
@@ -339,22 +559,7 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 
 function renderPresidentLeft(){
   const wrap = document.getElementById("sideLeft"); wrap.innerHTML="";
-  const brush = document.createElement("div"); brush.className="card";
-  brush.innerHTML = `<h3>Paint Brush</h3>`;
-  const srow = document.createElement("div"); srow.className="strength-row";
-  STRENGTHS.forEach(st=>{
-    const b = document.createElement("button");
-    b.className="strength-btn"+(brushStrength===st?" active":"");
-    b.textContent = STRENGTH_LABEL[st];
-    b.addEventListener("click", ()=>{ brushStrength=st; renderPresidentLeft(); });
-    srow.appendChild(b);
-  });
-  brush.appendChild(srow);
-  const hint = document.createElement("div");
-  hint.style.cssText="font-size:.78rem;color:var(--muted);margin-top:10px";
-  hint.textContent = "Click a state to cycle its winner through your parties, right-click to clear it, double-click for details.";
-  brush.appendChild(hint);
-  wrap.appendChild(brush);
+  wrap.appendChild(renderScenarios());
   wrap.appendChild(renderPartyManager());
   wrap.appendChild(renderCandidateDetails());
   const reset = document.createElement("button");
@@ -384,6 +589,7 @@ function applyStateVisual(el, abbr){
 function renderPresidentCenter(){
   const c = document.getElementById("center"); c.innerHTML="";
   c.appendChild(renderTally("president"));
+  c.appendChild(renderPresidentResult());
 
   const toggle = document.createElement("div"); toggle.className="view-toggle";
   [["map","Map"],["summary","Summary"],["evedit","Adjust EVs"]].forEach(([id,label])=>{
@@ -400,27 +606,175 @@ function renderPresidentCenter(){
   renderMapView(c);
 }
 
-function renderMapView(c){
-  const wrap = document.createElement("div"); wrap.className="mapwrap";
+/* ---------- results: winner / tie / contingent, and paths to a majority ---------- */
+function presidentOutcome(){
+  const {totals, grandTotal} = computeTally("president");
+  const need = Math.floor(grandTotal/2)+1;
+  const ranked = parties.slice().sort((a,b)=>(totals[b.id]||0)-(totals[a.id]||0));
+  const assigned = parties.reduce((s,p)=>s+(totals[p.id]||0),0);
+  const winner = ranked.find(p=>(totals[p.id]||0)>=need) || null;
+  return {totals, grandTotal, need, ranked, assigned, unassigned: grandTotal-assigned, winner};
+}
+
+// Every separately-awarded unit a party currently holds: whole states, plus at-large and
+// district votes for split states. Largest first.
+function unitsWonBy(pid){
+  const units = [];
+  STATES.forEach(s=>{
+    const abbr = s[1];
+    if(included[abbr]===false) return;
+    const a = assignments[abbr], split = districtStates[abbr];
+    if(split){
+      if(a && a.party===pid && split.atLargeEv>0) units.push({label:abbr, ev:split.atLargeEv});
+      split.districts.forEach(d=>{ if(d.winner===pid && d.ev>0) units.push({label:d.id, ev:d.ev}); });
+    } else if(a && a.party===pid){
+      const ev = evOf(abbr); if(ev>0) units.push({label:abbr, ev});
+    }
+  });
+  return units.sort((x,y)=>y.ev-x.ev);
+}
+// Fewest units to take from `from` so that `to` reaches `need` (largest-first is optimal for count).
+function fewestToWin(to, from, totals, need){
+  let have = totals[to]||0; const picks = [];
+  for(const u of unitsWonBy(from)){ if(have>=need) break; picks.push(u); have+=u.ev; }
+  return have>=need ? picks : null;
+}
+// Fewest units to take from `from` so that it falls below `need`.
+function fewestToDeny(from, totals, need){
+  let have = totals[from]||0; const picks = [];
+  for(const u of unitsWonBy(from)){ if(have<need) break; picks.push(u); have-=u.ev; }
+  return have<need ? picks : null;
+}
+const unitList = picks => picks.map(u=>`${u.label} (${u.ev})`).join(", ");
+
+function renderPresidentResult(){
+  const o = presidentOutcome();
+  const card = el("div","card result");
+  const head = el("div","result-head");
+  const lines = [];
+  const top = o.ranked[0], second = o.ranked[1];
+  const t = p => o.totals[p.id]||0;
+
+  if(o.winner){
+    head.innerHTML = `<span class="dot big" style="background:${esc(o.winner.color)}"></span><b>${esc(o.winner.nominee||o.winner.name)} wins</b> <span class="mono">${t(o.winner)}–${second?t(second):0}</span>`;
+    const rival = o.ranked.find(p=>p.id!==o.winner.id);
+    if(rival){
+      const flip = fewestToWin(rival.id, o.winner.id, o.totals, o.need);
+      if(flip) lines.push(`<b>${esc(rival.name)}</b> wins by flipping ${flip.length} ${flip.length===1?"state":"states"}: ${esc(unitList(flip))}.`);
+    }
+    const deny = fewestToDeny(o.winner.id, o.totals, o.need);
+    if(deny) lines.push(`Fewest flips to deny ${esc(o.winner.name)} a majority: ${esc(unitList(deny))} (sends it to the House).`);
+  } else if(o.unassigned>0){
+    head.innerHTML = `<b>Undecided</b> <span class="muted">${o.unassigned} electoral votes unassigned</span>`;
+    o.ranked.filter(p=>t(p)>0 || p===top).slice(0,3).forEach(p=>{
+      const more = o.need - t(p);
+      lines.push(more<=o.unassigned
+        ? `<span class="dot" style="background:${esc(p.color)}"></span>${esc(p.name)} needs <b>${more}</b> more of the ${o.unassigned} left.`
+        : `<span class="dot" style="background:${esc(p.color)}"></span>${esc(p.name)} can't reach ${o.need} even with every unassigned vote.`);
+    });
+  } else {
+    const tie = second && t(top)===t(second);
+    head.innerHTML = tie
+      ? `<b>${t(top)}–${t(second)} tie</b> <span class="muted">no majority</span>`
+      : `<b>No majority</b> <span class="muted">${esc(top.name)} leads with ${t(top)} of ${o.need} needed</span>`;
+    const elig = o.ranked.filter(p=>t(p)>0).slice(0,3);
+    lines.push(`Goes to a contingent election: the House picks the President from ${esc(elig.map(p=>p.name).join(", "))}; the Senate picks the Vice President from the top two.`);
+    const go = el("button","link-btn","See the House vote →");
+    go.addEventListener("click", ()=>setTab("house"));
+    card.appendChild(head);
+    if(lines.length){ const ul=el("div","result-lines"); ul.innerHTML=lines.map(l=>`<div>${l}</div>`).join(""); card.appendChild(ul); }
+    card.appendChild(go);
+    return withCompetitive(card);
+  }
+  card.appendChild(head);
+  if(lines.length){ const ul=el("div","result-lines"); ul.innerHTML=lines.map(l=>`<div>${l}</div>`).join(""); card.appendChild(ul); }
+  return withCompetitive(card);
+}
+// Chips for every state not rated Safe, largest first — the map's battleground at a glance.
+function withCompetitive(card){
+  const comp = STATES.filter(s=>{
+    const a = assignments[s[1]];
+    return included[s[1]]!==false && a && a.strength && a.strength!=="safe" && partyOf(a.party);
+  }).sort((x,y)=>evOf(y[1])-evOf(x[1]));
+  if(comp.length){
+    const row = el("div","comp-row");
+    row.appendChild(el("span","comp-label","Not safe:"));
+    comp.forEach(s=>{
+      const a = assignments[s[1]], p = partyOf(a.party);
+      const chip = el("button","comp-chip");
+      chip.innerHTML = `<span class="dot" style="background:${esc(p.color)}"></span>${s[1]} <span class="mono">${evOf(s[1])}</span> <span class="muted">${STRENGTH_LABEL[a.strength]} ${esc(p.abbr)}</span>`;
+      chip.title = `${s[0]}: ${STRENGTH_LABEL[a.strength]} ${p.name}`;
+      chip.addEventListener("click", ()=>openDetails(s[1]));
+      row.appendChild(chip);
+    });
+    card.appendChild(row);
+  }
+  return card;
+}
+
+/* ---------- brush toolbar (works the same with mouse or touch) ---------- */
+function renderToolbar(){
+  const card = el("div","card toolbar");
+  const tools = el("div","tool-row");
+  const mk = (id, label, color, title)=>{
+    const b = el("button","tool-btn"+(brushMode===id?" active":""), label);
+    if(color){ b.style.setProperty("--pc", color); b.classList.add("party-tool"); }
+    if(title) b.title = title;
+    b.addEventListener("click", ()=>{ brushMode=id; renderPresidentCenter(); });
+    tools.appendChild(b);
+  };
+  mk("cycle","Cycle",null,"Each tap moves a state to the next party");
+  parties.forEach(p=>mk(p.id, p.abbr, p.color, "Paint "+p.name));
+  mk("clear","Clear",null,"Tap a state to make it unassigned");
+  mk("details","Details",null,"Tap a state to edit it");
+  card.appendChild(tools);
+
+  const srow = el("div","strength-row");
+  STRENGTHS.forEach(st=>{
+    const b = el("button","strength-btn"+(brushStrength===st?" active":""), STRENGTH_LABEL[st]);
+    b.addEventListener("click", ()=>{ brushStrength=st; renderPresidentCenter(); });
+    srow.appendChild(b);
+  });
+  card.appendChild(srow);
+  card.appendChild(el("div","tool-hint","Tap a state to apply the tool. Shortcuts: right-click clears, double-click or long-press opens details."));
+  return card;
+}
+
+function openDetails(abbr){
+  selectedState = abbr;
+  if(activeTab!=="president") setTab("president"); else renderAll();
+  if(narrow()) document.getElementById("sideRight").scrollIntoView({behavior:"smooth", block:"start"});
+}
+
+/* ---------- the map ---------- */
+function hexToRgb(h){
+  h = String(h).replace("#","");
+  if(h.length===3) h = h.split("").map(c=>c+c).join("");
+  const n = parseInt(h,16); return [(n>>16)&255,(n>>8)&255,n&255];
+}
+// Same look as the on-screen brightness/saturate filters, baked into a flat colour for export.
+const STRENGTH_TONE = {safe:[1,1], likely:[0.92,1], lean:[0.8,0.8], tilt:[0.65,0.6]};
+function shade(hex, strength){
+  const [b,sat] = STRENGTH_TONE[strength] || [1,1];
+  const [r,g,bl] = hexToRgb(hex);
+  const gray = 0.2126*r+0.7152*g+0.0722*bl;
+  const f = c => Math.max(0,Math.min(255,Math.round((gray+(c-gray)*sat)*b)));
+  return `rgb(${f(r)},${f(g)},${f(bl)})`;
+}
+
+// Builds the map SVG. With handlers, it's the live interactive map; with exportColors it's
+// a self-contained picture (all colours and fonts inline) for the PNG download.
+function buildMapSvg(handlers, exportColors){
+  const X = exportColors;
   const svg = document.createElementNS(SVG_NS,"svg");
   svg.setAttribute("viewBox",MAP_VIEWBOX);
   svg.setAttribute("class","usmap");
-
-  function wireHandlers(el, abbr){
-    el.addEventListener("click", ()=>{
-      if(included[abbr]===false) return;
-      const cur = assignments[abbr];
-      assignments[abbr] = {party:nextPartyId(cur && cur.party), strength:brushStrength};
-      save(); renderAll();
-    });
-    el.addEventListener("contextmenu", e=>{
-      e.preventDefault();
-      if(included[abbr]===false) return;
-      delete assignments[abbr];
-      save(); renderAll();
-    });
-    el.addEventListener("dblclick", ()=>{ selectedState = abbr; renderAll(); });
-  }
+  const labelAttrs = (t, size)=>{
+    if(!X) return;
+    t.setAttribute("fill",X.ink); t.setAttribute("font-family","Helvetica Neue, Arial, sans-serif");
+    t.setAttribute("font-weight","700"); t.setAttribute("font-size",size);
+    t.setAttribute("dominant-baseline","central");
+  };
 
   STATES.forEach(s=>{
     const abbr = s[1];
@@ -428,11 +782,18 @@ function renderMapView(c){
     if(!d) return;
     const path = document.createElementNS(SVG_NS,"path");
     path.setAttribute("d", d);
-    const title = document.createElementNS(SVG_NS,"title");
-    title.textContent = `${s[0]} — ${evOf(abbr)} EV`;
-    path.appendChild(title);
-    applyStateVisual(path, abbr);
-    wireHandlers(path, abbr);
+    if(X){
+      const a = assignments[abbr], p = included[abbr]!==false && a && partyOf(a.party);
+      if(included[abbr]===false){ path.setAttribute("fill","none"); path.setAttribute("stroke",X.muted); path.setAttribute("stroke-dasharray","3 2"); }
+      else { path.setAttribute("fill", p ? shade(p.color, a.strength) : X.empty); path.setAttribute("stroke","#0d1117"); }
+      path.setAttribute("stroke-width","1");
+    } else {
+      const title = document.createElementNS(SVG_NS,"title");
+      title.textContent = `${s[0]} — ${evOf(abbr)} EV`;
+      path.appendChild(title);
+      applyStateVisual(path, abbr);
+      if(handlers) handlers(path, abbr);
+    }
     svg.appendChild(path);
   });
 
@@ -442,6 +803,7 @@ function renderMapView(c){
   leaderLines.setAttribute("d", LEADER_LINES_D);
   leaderLines.setAttribute("class","leader-line");
   leaderLines.setAttribute("fill","none");
+  if(X){ leaderLines.setAttribute("stroke",X.ink); leaderLines.setAttribute("stroke-width","1.6"); leaderLines.setAttribute("stroke-linecap","round"); }
   svg.appendChild(leaderLines);
 
   // Electoral-vote labels at hand-placed positions: inline on the shape for normal-sized
@@ -455,6 +817,8 @@ function renderMapView(c){
     const text = document.createElementNS(SVG_NS,"text");
     text.setAttribute("x",pos.x); text.setAttribute("y",pos.y);
     text.setAttribute("class","ev-label"+(pos.callout?" callout-label":""));
+    labelAttrs(text, pos.callout?22:28);
+    if(X) text.setAttribute("text-anchor", pos.callout?"start":"middle");
     text.textContent = pos.callout ? `${abbr} ${evOf(abbr)}` : evOf(abbr);
     labelLayer.appendChild(text);
   });
@@ -476,23 +840,102 @@ function renderMapView(c){
       circle.setAttribute("cx",inset.cx); circle.setAttribute("cy",inset.cy); circle.setAttribute("r",inset.r);
       circle.setAttribute("class","district-inset");
       const p = partyOf(d.winner);
-      if(p) circle.style.fill = p.color;
-      const dTitle = document.createElementNS(SVG_NS,"title");
-      dTitle.textContent = `${d.id} — ${d.ev} EV (congressional district)`;
-      circle.appendChild(dTitle);
-      circle.addEventListener("click", ()=>{ d.winner=nextPartyId(d.winner); save(); renderAll(); });
-      circle.addEventListener("contextmenu", e=>{ e.preventDefault(); d.winner=stateWinner; save(); renderAll(); });
+      if(X){ circle.setAttribute("fill", p ? p.color : X.empty); circle.setAttribute("stroke","#0d1117"); }
+      else {
+        if(p) circle.style.fill = p.color;
+        const dTitle = document.createElementNS(SVG_NS,"title");
+        dTitle.textContent = `${d.id} — ${d.ev} EV (congressional district)`;
+        circle.appendChild(dTitle);
+        if(handlers) wireDistrict(circle, stateAbbr, d);
+      }
       svg.appendChild(circle);
       const dLabel = document.createElementNS(SVG_NS,"text");
       dLabel.setAttribute("x",inset.labelX); dLabel.setAttribute("y",inset.labelY);
       dLabel.setAttribute("class","ev-label district-inset-label");
+      labelAttrs(dLabel, 25);
       dLabel.textContent = d.ev;
       labelLayer.appendChild(dLabel);
     });
   });
 
   svg.appendChild(labelLayer);
-  wrap.appendChild(svg);
+  return svg;
+}
+
+// One district (inset circle or chip) responds to the current tool just like a state does.
+function applyToolToDistrict(stateAbbr, d){
+  const stateWinner = assignments[stateAbbr] && assignments[stateAbbr].party;
+  if(brushMode==="details"){ openDetails(stateAbbr); return; }
+  if(brushMode==="clear") d.winner = stateWinner || parties[0].id;
+  else if(brushMode==="cycle") d.winner = nextPartyId(d.winner);
+  else d.winner = brushMode;
+  save(); renderAll();
+}
+function wireDistrict(node, stateAbbr, d){
+  node.addEventListener("click", ()=>applyToolToDistrict(stateAbbr, d));
+  node.addEventListener("contextmenu", e=>{
+    e.preventDefault();
+    if(lastPointerType==="touch") return;
+    d.winner=(assignments[stateAbbr]&&assignments[stateAbbr].party)||parties[0].id; save(); renderAll();
+  });
+}
+
+// Touch: long-press opens details (the phone stand-in for double-click); a long-press also
+// fires contextmenu on Android, which must not clear the state.
+let lastPointerType = "mouse", lpTimer = null, lpStart = null, suppressClickUntil = 0;
+let lastClick = null; // {abbr, before, t} — lets a double-click undo the two clicks that made it
+
+function wireStateHandlers(node, abbr){
+  node.addEventListener("pointerdown", e=>{
+    lastPointerType = e.pointerType;
+    clearTimeout(lpTimer);
+    if(e.pointerType!=="touch") return;
+    lpStart = {x:e.clientX, y:e.clientY};
+    lpTimer = setTimeout(()=>{
+      suppressClickUntil = Date.now()+800;
+      if(navigator.vibrate) try{ navigator.vibrate(15); }catch(_){}
+      openDetails(abbr);
+    }, 550);
+  });
+  node.addEventListener("pointermove", e=>{
+    if(lpStart && Math.hypot(e.clientX-lpStart.x, e.clientY-lpStart.y)>10){ clearTimeout(lpTimer); lpStart=null; }
+  });
+  ["pointerup","pointercancel","pointerleave"].forEach(ev=>node.addEventListener(ev, ()=>{ clearTimeout(lpTimer); lpStart=null; }));
+
+  node.addEventListener("click", ()=>{
+    if(Date.now()<suppressClickUntil) return;
+    if(included[abbr]===false){ if(brushMode==="details") openDetails(abbr); return; }
+    if(brushMode==="details"){ openDetails(abbr); return; }
+    const cur = assignments[abbr];
+    const now = Date.now();
+    if(lastClick && lastClick.abbr===abbr && now-lastClick.t<450) lastClick.t = now;
+    else lastClick = {abbr, before: cur ? Object.assign({},cur) : null, t:now};
+    if(brushMode==="clear") delete assignments[abbr];
+    else if(brushMode==="cycle") assignments[abbr] = {party:nextPartyId(cur && cur.party), strength:brushStrength};
+    else assignments[abbr] = {party:brushMode, strength:brushStrength};
+    save(); renderAll();
+  });
+  node.addEventListener("contextmenu", e=>{
+    e.preventDefault();
+    if(lastPointerType==="touch" || included[abbr]===false) return;
+    delete assignments[abbr];
+    save(); renderAll();
+  });
+  node.addEventListener("dblclick", ()=>{
+    if(brushMode==="details") return;
+    // put back whatever the two clicks of this double-click changed
+    if(lastClick && lastClick.abbr===abbr && Date.now()-lastClick.t<800){
+      if(lastClick.before) assignments[abbr] = lastClick.before; else delete assignments[abbr];
+      lastClick = null; save();
+    }
+    openDetails(abbr);
+  });
+}
+
+function renderMapView(c){
+  c.appendChild(renderToolbar());
+  const wrap = document.createElement("div"); wrap.className="mapwrap";
+  wrap.appendChild(buildMapSvg(wireStateHandlers));
   c.appendChild(wrap);
 
   // Split-vote controls — full editable chip list for every district on every state that
@@ -505,9 +948,8 @@ function renderMapView(c){
       chip.className="split-chip";
       chip.style.background = p ? p.color : "var(--map-empty)";
       chip.title = `${d.id} (${d.ev} EV, congressional district)`;
-      chip.innerHTML = `${d.id} <span class="n">${d.ev} EV</span>`;
-      chip.addEventListener("click", ()=>{ d.winner=nextPartyId(d.winner); save(); renderAll(); });
-      chip.addEventListener("contextmenu", e=>{ e.preventDefault(); d.winner=(assignments[stateAbbr]&&assignments[stateAbbr].party)||parties[0].id; save(); renderAll(); });
+      chip.innerHTML = `${esc(d.id)} <span class="n">${d.ev} EV</span>`;
+      wireDistrict(chip, stateAbbr, d);
       splitRow.appendChild(chip);
     });
   });
@@ -515,7 +957,7 @@ function renderMapView(c){
 
   const dbl = document.createElement("div");
   dbl.style.cssText="text-align:center;color:var(--muted-2);font-size:.78rem;margin-top:10px";
-  dbl.textContent = "Maine and Nebraska each award 2 at-large votes to the statewide winner, plus 1 per congressional district (dots on the map, or chips above) — double-click a state to edit its electoral votes or include/exclude it.";
+  dbl.textContent = "Maine and Nebraska each award 2 at-large votes to the statewide winner, plus 1 per congressional district (dots on the map, or chips above). Use Details to edit a state's electoral votes or include/exclude it.";
   c.appendChild(dbl);
 }
 
@@ -672,7 +1114,11 @@ function renderPresidentRight(){
     const card = document.createElement("div"); card.className="card";
     const hd = document.createElement("div"); hd.className="detail-hd";
     hd.innerHTML = `<h3>${s[0]}</h3><button class="close-x">&times;</button>`;
-    hd.querySelector(".close-x").addEventListener("click", ()=>{ selectedState=null; renderAll(); });
+    hd.querySelector(".close-x").setAttribute("aria-label","Close");
+    hd.querySelector(".close-x").addEventListener("click", ()=>{
+      selectedState=null; renderAll();
+      if(narrow()) document.getElementById("center").scrollIntoView({behavior:"smooth", block:"start"});
+    });
     card.appendChild(hd);
 
     const abbr = s[1];
@@ -800,7 +1246,7 @@ function renderPresidentRight(){
     wrap.appendChild(card);
   } else {
     const card = document.createElement("div"); card.className="card";
-    card.innerHTML = `<h3>State Detail</h3><div style="color:var(--muted);font-size:.85rem">Double-click any state on the map (or click it in the list below) to edit its electoral votes, include/exclude it, or reassign its winner directly.</div>`;
+    card.innerHTML = `<h3>State Detail</h3><div style="color:var(--muted);font-size:.85rem">Pick the Details tool and tap a state (or double-click / long-press it, or choose it in the list below) to edit its electoral votes, include or exclude it, or set its winner.</div>`;
     wrap.appendChild(card);
   }
 
@@ -819,52 +1265,116 @@ function renderPresidentRight(){
   wrap.appendChild(listCard);
 }
 
+/* ============================== CONTINGENT ELECTION ============================== */
+// 12th Amendment: with no electoral-vote majority, the House picks the President from the top
+// 3 electoral-vote finishers (one vote per state delegation, majority of all states needed) and
+// the Senate picks the VP from the top 2 (majority of the whole Senate). Running mates are
+// assumed to finish exactly as their tickets did.
+function contingent(mode){
+  const o = presidentOutcome();
+  const finishers = o.ranked.filter(p=>(o.totals[p.id]||0)>0);
+  const eligible = finishers.slice(0, mode==="house"?3:2);
+  const {totals, grandTotal} = computeTally(mode);
+  const need = Math.floor(grandTotal/2)+1;
+  const votes = eligible.map(p=>({p, n:totals[p.id]||0})).sort((a,b)=>b.n-a.n);
+  const cast = votes.reduce((s,v)=>s+v.n,0);
+  const winner = votes.find(v=>v.n>=need) || null;
+  return {o, eligible, votes, need, grandTotal, noVote:grandTotal-cast, winner};
+}
+function renderContingentCard(mode){
+  const r = contingent(mode);
+  const card = el("div","card result");
+  const body = el("div","result-lines");
+  const unit = mode==="house" ? "delegations" : "senators";
+  const office = mode==="house" ? "President" : "Vice President";
+  const head = el("div","result-head");
+  if(!r.eligible.length){
+    head.innerHTML = `<b>No candidates yet</b>`;
+    body.innerHTML = `<div>Assign states on the President tab first: only candidates who won electoral votes can be chosen here.</div>`;
+    card.appendChild(head); card.appendChild(body); return card;
+  }
+  if(r.winner){
+    head.innerHTML = `<span class="dot big" style="background:${esc(r.winner.p.color)}"></span><b>${esc(r.winner.p.name)} ticket elected ${office}</b> <span class="mono">${r.winner.n} of ${r.grandTotal}</span>`;
+  } else {
+    head.innerHTML = `<b>Deadlock</b> <span class="muted">no one has ${r.need} ${unit}</span>`;
+  }
+  const lines = [];
+  lines.push(r.o.winner
+    ? `${esc(r.o.winner.name)} already has an electoral-vote majority, so this vote wouldn't happen. Showing it as a what-if.`
+    : `No electoral-vote majority, so this vote decides the ${office}.`);
+  lines.push(`Eligible: ${r.votes.map(v=>`<span class="dot" style="background:${esc(v.p.color)}"></span>${esc(v.p.name)} <b class="mono">${v.n}</b>`).join(" &nbsp; ")} &nbsp;·&nbsp; ${r.need} needed.`);
+  if(r.noVote>0) lines.push(`${r.noVote} ${unit} cast no vote for an eligible candidate${mode==="house"?" (evenly split, unassigned, or held by a party not in the top three)":" (unassigned, or held by a party not in the top two)"}.`);
+  if(!r.winner) lines.push(mode==="house"
+    ? "Under the 20th Amendment, if the House hasn't chosen by Inauguration Day, the Vice President-elect acts as President until it does."
+    : "If the Senate also can't choose, the Presidential Succession Act puts the Speaker of the House next in line to act as President.");
+  body.innerHTML = lines.map(l=>`<div>${l}</div>`).join("");
+  card.appendChild(head); card.appendChild(body);
+  return card;
+}
+
 /* ============================== HOUSE TAB ============================== */
+const nextHouse = cur => {
+  const order = parties.map(p=>p.id).concat(SPLIT);
+  const i = order.indexOf(cur);
+  return order[(i+1) % order.length];
+};
 function renderHouseLeft(){
   const wrap = document.getElementById("sideLeft"); wrap.innerHTML="";
-  const brush = document.createElement("div"); brush.className="card";
+  const brush = el("div","card");
   brush.innerHTML = `<h3>Assign Delegation</h3>`;
-  const hint = document.createElement("div");
-  hint.style.cssText="font-size:.78rem;color:var(--muted)";
-  hint.textContent = "Click a state to cycle its whole delegation's 1 vote through your parties.";
-  brush.appendChild(hint);
+  brush.appendChild(el("div","tool-hint","Tap a state to cycle its delegation's one vote through your parties, then Split (an evenly divided delegation casts no vote)."));
   wrap.appendChild(brush);
+
+  const scen = el("div","card"); scen.innerHTML = `<h3>Delegations</h3>`;
+  const mk = (label, fn) => { const b=el("button","scenario-btn",label); b.addEventListener("click", ()=>{ fn(); save(); renderAll(); }); return b; };
+  scen.appendChild(mk("Real delegations (119th Congress, 2025)", ()=>{ Object.keys(REAL_HOUSE).forEach(a=>houseAssign[a]=REAL_HOUSE[a]); }));
+  scen.appendChild(mk("Match the presidential map", ()=>{ STATES.forEach(s=>{ if(s[1]!=="DC"){ const a=assignments[s[1]]; houseAssign[s[1]] = a ? a.party : undefined; } }); }));
+  scen.appendChild(mk("Clear all", ()=>{ Object.keys(houseAssign).forEach(k=>delete houseAssign[k]); }));
+  wrap.appendChild(scen);
+
   wrap.appendChild(renderPartyManager());
-  const note = document.createElement("div"); note.className="card amend-note";
+  const note = el("div","card amend-note");
   note.innerHTML = `<h3>12th Amendment — House</h3>
     Triggered if no candidate gets an electoral-vote majority.<br><br>
     &bull; Each state delegation gets <b>1 vote</b><br>
     &bull; Only the <b>top 3</b> electoral-vote finishers are eligible<br>
     &bull; A majority of all states is needed to win<br>
+    &bull; A split delegation casts no vote<br>
     &bull; DC does not vote (not a state)`;
   wrap.appendChild(note);
 }
 function renderHouseCenter(){
   const c = document.getElementById("center"); c.innerHTML="";
   c.appendChild(renderTally("house"));
-  const grid = document.createElement("div"); grid.className="house-grid";
+  c.appendChild(renderContingentCard("house"));
+  const eligibleIds = contingent("house").eligible.map(p=>p.id);
+  const grid = el("div","house-grid");
   STATES.filter(s=>s[1]!=="DC").sort((a,b)=>a[0].localeCompare(b[0])).forEach(s=>{
     const abbr=s[1]; const inc = included[abbr]!==false;
-    const cell = document.createElement("div"); cell.className="house-cell"+(inc?"":" excluded");
-    const p = inc ? partyOf(houseAssign[abbr]) : null;
-    if(p) { cell.style.background=p.color; cell.style.color="#fff"; }
-    cell.innerHTML = `<span class="abbr">${abbr}</span><span class="n">${s[3]} seats</span>`;
-    cell.addEventListener("click", ()=>{ if(inc){ houseAssign[abbr]=nextPartyId(houseAssign[abbr]); save(); renderAll(); } });
+    const cell = el("button","house-cell"+(inc?"":" excluded"));
+    const val = houseAssign[abbr];
+    const p = inc ? partyOf(val) : null;
+    if(p){ cell.style.background=p.color; cell.style.color="#fff"; if(eligibleIds.length && !eligibleIds.includes(p.id)) cell.classList.add("ineligible"); }
+    else if(inc && val===SPLIT) cell.classList.add("split");
+    cell.title = `${s[0]}: ${p ? p.name : val===SPLIT ? "split delegation (no vote)" : "unassigned"}`;
+    cell.innerHTML = `<span class="abbr">${abbr}</span><span class="n">${val===SPLIT && inc ? "Split" : s[3]+" seats"}</span>`;
+    cell.addEventListener("click", ()=>{ if(inc){ houseAssign[abbr]=nextHouse(val); save(); renderAll(); } });
     grid.appendChild(cell);
   });
   c.appendChild(grid);
 }
 function renderHouseRight(){
   const wrap = document.getElementById("sideRight"); wrap.innerHTML="";
-  const card = document.createElement("div"); card.className="card";
+  const card = el("div","card");
   card.innerHTML = `<h3>Delegation Breakdown</h3>`;
-  const list = document.createElement("div"); list.className="states-list";
+  const list = el("div","states-list");
   const {totals} = computeTally("house");
-  parties.forEach(p=>{
-    const row = document.createElement("div"); row.className="row";
-    row.innerHTML = `<span><span class="dot" style="background:${p.color}"></span>${p.name}</span><span class="mono">${totals[p.id]||0}</span>`;
-    list.appendChild(row);
-  });
+  let split = 0, none = 0;
+  STATES.forEach(s=>{ const a=s[1]; if(a==="DC"||included[a]===false) return; const v=houseAssign[a]; if(v===SPLIT) split++; else if(!partyOf(v)) none++; });
+  const rows = parties.map(p=>[p.color, p.name, totals[p.id]||0]);
+  if(split) rows.push(["repeating-linear-gradient(45deg,var(--muted-2) 0 2px,transparent 2px 4px)","Split (no vote)",split]);
+  if(none) rows.push(["var(--map-empty)","Unassigned",none]);
+  list.innerHTML = rows.map(([c,n,v])=>`<div class="row"><span><span class="dot" style="background:${esc(c)}"></span>${esc(n)}</span><span class="mono">${v}</span></div>`).join("");
   card.appendChild(list);
   wrap.appendChild(card);
 }
@@ -912,19 +1422,20 @@ function renderSenateLeft(){
 function renderSenateCenter(){
   const c = document.getElementById("center"); c.innerHTML="";
   c.appendChild(renderTally("senate"));
-  const grid = document.createElement("div"); grid.className="senate-grid";
+  c.appendChild(renderContingentCard("senate"));
+  const grid = el("div","senate-grid");
   STATES.forEach(s=>{
     const abbr=s[1]; if(included[abbr]===false) return;
     const makeup=s[5]; const n = makeup[0]+makeup[1]+makeup[2];
     for(let i=0;i<n;i++){
       const key = abbr+"-"+i;
-      const seat = document.createElement("div"); seat.className="seat";
+      const seat = el("button","seat", abbr);
       const p = partyOf(senateAssign[key]);
-      if(p){ seat.style.background=p.color; }
-      seat.title = s[0]+" seat "+(i+1);
-      seat.textContent = abbr;
+      if(p){ seat.style.background=p.color; seat.style.color="#fff"; }
+      seat.title = s[0]+" seat "+(i+1)+(p?": "+p.name:"");
+      seat.addEventListener("pointerdown", e=>{ lastPointerType=e.pointerType; });
       seat.addEventListener("click", ()=>{ senateAssign[key]=nextPartyId(senateAssign[key]); save(); renderAll(); });
-      seat.addEventListener("contextmenu", e=>{ e.preventDefault(); delete senateAssign[key]; save(); renderAll(); });
+      seat.addEventListener("contextmenu", e=>{ e.preventDefault(); if(lastPointerType==="touch") return; delete senateAssign[key]; save(); renderAll(); });
       grid.appendChild(seat);
     }
   });
@@ -932,15 +1443,14 @@ function renderSenateCenter(){
 }
 function renderSenateRight(){
   const wrap = document.getElementById("sideRight"); wrap.innerHTML="";
-  const card = document.createElement("div"); card.className="card";
+  const card = el("div","card");
   card.innerHTML = `<h3>Seat Breakdown</h3>`;
-  const list = document.createElement("div"); list.className="states-list";
-  const {totals} = computeTally("senate");
-  parties.forEach(p=>{
-    const row = document.createElement("div"); row.className="row";
-    row.innerHTML = `<span><span class="dot" style="background:${p.color}"></span>${p.name}</span><span class="mono">${totals[p.id]||0}</span>`;
-    list.appendChild(row);
-  });
+  const list = el("div","states-list");
+  const {totals, grandTotal} = computeTally("senate");
+  const rows = parties.map(p=>[p.color, p.name, totals[p.id]||0]);
+  const assigned = rows.reduce((s,r)=>s+r[2],0);
+  if(grandTotal-assigned>0) rows.push(["var(--map-empty)","Unassigned",grandTotal-assigned]);
+  list.innerHTML = rows.map(([c,n,v])=>`<div class="row"><span><span class="dot" style="background:${esc(c)}"></span>${esc(n)}</span><span class="mono">${v}</span></div>`).join("");
   card.appendChild(list);
   wrap.appendChild(card);
 }
@@ -971,7 +1481,25 @@ function initTheme(){
   });
 }
 
+/* ============================== TOOLBAR & SHORTCUTS ============================== */
+document.getElementById("undoBtn").addEventListener("click", undo);
+document.getElementById("redoBtn").addEventListener("click", redo);
+document.getElementById("shareBtn").addEventListener("click", shareLink);
+document.getElementById("pngBtn").addEventListener("click", downloadPng);
+document.addEventListener("keydown", e=>{
+  const t = e.target;
+  if(t && (t.tagName==="INPUT" || t.tagName==="TEXTAREA" || t.isContentEditable)) return;
+  if(!(e.ctrlKey||e.metaKey)) return;
+  const k = e.key.toLowerCase();
+  if(k==="z" && !e.shiftKey){ e.preventDefault(); undo(); }
+  else if(k==="y" || (k==="z" && e.shiftKey)){ e.preventDefault(); redo(); }
+});
+window.addEventListener("hashchange", loadFromHash);
+
 initTheme();
 if(!loadSaved()) initDefaults();
+undoStack = [serial()];
+updateHistoryButtons();
 renderAll();
+loadFromHash();
 })();

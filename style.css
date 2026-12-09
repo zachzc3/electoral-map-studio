@@ -35,7 +35,6 @@ header .tag{color:var(--muted); font-size:.85rem}
 .tab-btn.active{background:var(--accent); color:var(--accent-ink)}
 
 main{flex:1; display:grid; grid-template-columns:280px 1fr 280px; gap:0; min-height:0}
-@media (max-width:900px){ main{grid-template-columns:1fr} }
 .side{padding:16px; overflow-y:auto; max-height:calc(100vh - 70px)}
 .side.left{border-right:1px solid var(--line)}
 .side.right{border-left:1px solid var(--line)}
@@ -169,3 +168,88 @@ input:checked + .slider:before{transform:translateX(18px)}
 .amend-note{font-size:.78rem; color:var(--muted); line-height:1.6}
 .amend-note b{color:var(--ink)}
 .footer-note{text-align:center; color:var(--muted-2); font-size:.75rem; padding:10px 16px 16px}
+
+/* ---------- header actions, toast ---------- */
+.actions{display:flex; gap:4px; flex-wrap:wrap}
+.act-btn{padding:8px 12px; border:1px solid var(--line); background:var(--panel-2); border-radius:8px; cursor:pointer; font-weight:600; font-size:.85rem; min-height:38px}
+.act-btn:hover:not(:disabled){border-color:var(--accent); color:var(--accent)}
+.act-btn:disabled{opacity:.4; cursor:default}
+button:focus-visible,input:focus-visible{outline:2px solid var(--accent); outline-offset:2px}
+.toast{position:fixed; left:50%; bottom:20px; transform:translate(-50%,20px); opacity:0; pointer-events:none; z-index:50;
+  display:flex; align-items:center; gap:12px; max-width:min(92vw,560px); padding:10px 14px; border-radius:10px;
+  background:var(--ink); color:var(--bg); font-size:.88rem; box-shadow:0 8px 24px rgba(0,0,0,.3); transition:opacity .2s, transform .2s}
+.toast.show{opacity:1; transform:translate(-50%,0); pointer-events:auto}
+.toast-btn{border:0; background:none; color:var(--accent); font-weight:700; cursor:pointer; padding:4px 6px; white-space:nowrap}
+.link-box{flex:1; min-width:0; font:inherit; font-size:.8rem; padding:6px 8px; border-radius:6px; border:0}
+
+/* ---------- results card ---------- */
+.result-head{display:flex; align-items:center; gap:10px; flex-wrap:wrap; font-size:1.1rem}
+.result-head .mono{font-size:1.05rem}
+.muted{color:var(--muted)}
+.result-head .muted{font-size:.85rem}
+.dot.big{width:14px; height:14px; border-radius:4px; margin-right:0}
+.result-lines{margin-top:8px; font-size:.84rem; color:var(--muted); display:grid; gap:4px}
+.result-lines b{color:var(--ink)}
+.result-lines .dot{margin-right:5px; vertical-align:baseline}
+.link-btn{margin-top:8px; border:0; background:none; color:var(--accent); font-weight:700; cursor:pointer; padding:4px 0; font-size:.85rem}
+.comp-row{display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-top:10px; padding-top:10px; border-top:1px solid var(--line)}
+.comp-label{font-size:.78rem; color:var(--muted); margin-right:2px}
+.comp-chip{display:inline-flex; align-items:center; gap:4px; padding:4px 8px; border-radius:7px; border:1px solid var(--line); background:var(--panel-2); cursor:pointer; font-size:.76rem; font-weight:700}
+.comp-chip .dot{margin-right:2px}
+.comp-chip .muted{font-weight:500}
+
+/* ---------- brush toolbar ---------- */
+.toolbar{max-width:900px; margin-left:auto; margin-right:auto}
+.tool-row{display:flex; flex-wrap:wrap; gap:6px; margin-bottom:8px}
+.tool-btn{min-height:40px; min-width:52px; padding:6px 12px; border-radius:8px; border:2px solid var(--line); background:var(--panel-2); cursor:pointer; font-weight:700; font-size:.82rem; color:var(--muted)}
+.tool-btn.party-tool{background:var(--pc); border-color:var(--pc); color:#fff; opacity:.6}
+.tool-btn.active{border-color:var(--ink); color:var(--ink); box-shadow:0 0 0 1px var(--ink)}
+.tool-btn.party-tool.active{opacity:1; color:#fff}
+.toolbar .strength-btn{min-height:36px}
+.tool-hint{font-size:.76rem; color:var(--muted); margin-top:8px}
+
+/* ---------- saved maps ---------- */
+.scn-form{display:flex; gap:6px}
+.scn-form .ev-input{font-size:16px; padding:7px 9px}
+.scn-save{padding:0 14px; border-radius:8px; border:0; background:var(--accent); color:var(--accent-ink); font-weight:700; cursor:pointer}
+.scn-empty{font-size:.78rem; color:var(--muted); margin-top:8px}
+.scn-list{margin-top:8px; max-height:220px; overflow-y:auto}
+.scn-row{display:flex; align-items:center; gap:4px; border-bottom:1px solid var(--line)}
+.scn-load{flex:1; min-width:0; display:flex; justify-content:space-between; gap:8px; padding:8px 2px; border:0; background:none; cursor:pointer; text-align:left; font-size:.84rem}
+.scn-load:hover .scn-name{color:var(--accent)}
+.scn-name{overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.scn-date{color:var(--muted); font-size:.76rem; white-space:nowrap}
+
+/* ---------- house / senate cells are buttons now ---------- */
+.house-cell,.seat{font:inherit; color:var(--ink)}
+.seat{font-size:.65rem; padding:0}
+.house-cell.split{background:repeating-linear-gradient(45deg,var(--panel-2) 0 6px,var(--map-empty) 6px 12px)}
+.house-cell.ineligible{opacity:.45}
+
+/* ---------- touch ---------- */
+svg.usmap{-webkit-touch-callout:none; -webkit-user-select:none; user-select:none}
+svg.usmap path, svg.usmap circle, .house-cell, .seat, .tool-btn, .split-chip{touch-action:manipulation}
+
+/* ---------- small screens: map first, then details, then the rest; no nested scrolling ---------- */
+@media (max-width:900px){
+  main{grid-template-columns:minmax(0,1fr)}
+  .center{order:1}
+  .side.right{order:2; border-left:0; border-top:1px solid var(--line)}
+  .side.left{order:3; border-right:0; border-top:1px solid var(--line)}
+  html,body{height:auto; min-height:100%}
+  .side{max-height:none; overflow:visible}
+  .tabs{margin-left:0}
+  header{align-items:center}
+  .ev-edit-row{grid-template-columns:110px minmax(0,1fr) 34px}
+}
+@media (max-width:600px){
+  header h1{font-size:1.25rem}
+  header .tag{display:none}
+  .act-btn{padding:6px 10px; font-size:.8rem}
+  .tab-btn{padding:8px 12px}
+  .ev-label{font-size:30px}
+  .house-grid{grid-template-columns:repeat(auto-fill,minmax(56px,1fr))}
+  .senate-grid{grid-template-columns:repeat(auto-fill,minmax(30px,1fr))}
+  .seat{min-height:30px}
+}
+@media (prefers-reduced-motion:reduce){ .toast{transition:none} .tally-seg{transition:none} }
