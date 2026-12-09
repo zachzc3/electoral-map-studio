@@ -17,9 +17,46 @@ const CountySwing = (() => {
   };
   const signed = value => `${value >= 0 ? "+" : ""}${(100 * value).toFixed(2)}`;
   const weightedShare = (rows, share) =>
-    rows.reduce((total, row) => total + row.votes * share(row), 0) / rows.reduce((total, row) => total + row.votes, 0);
+    rows.reduce((total, row, i) => total + row.votes * share(row, i), 0) / rows.reduce((total, row) => total + row.votes, 0);
 
-  function stateData(results, abbr) {
+  const SHARE_UNITS = 10000;
+  const sum = values => values.reduce((total, value) => total + value, 0);
+  const unitsPct = units => percent(units / SHARE_UNITS);
+
+  function roundShares(values) {
+    const total = sum(values);
+    if (!total) return values.map((_, i) => i === 0 ? SHARE_UNITS : 0);
+    const exact = values.map(value => value * SHARE_UNITS / total);
+    const units = exact.map(Math.floor);
+    const remainderOrder = exact.map((value, i) => [i, value - units[i]]).sort((a,b)=>b[1]-a[1]);
+    for (const [i] of remainderOrder.slice(0, SHARE_UNITS - sum(units))) units[i]++;
+    return units;
+  }
+
+  function redistribute(values, changed, request, locks) {
+    const peers = values.map((_, i) => i).filter(i => i !== changed && !locks[i]);
+    if (locks[changed] || !peers.length) return values;
+    const shares = values.slice();
+    const available = shares[changed] + sum(peers.map(i => shares[i]));
+    shares[changed] = Math.min(available, Math.max(0, Math.round(request)));
+    const delta = shares[changed] - values[changed];
+    let remaining = Math.abs(delta);
+    let eligible = peers;
+    while (remaining > 0) {
+      const portion = Math.floor(remaining / eligible.length);
+      const extras = remaining % eligible.length;
+      eligible.forEach((i, rank) => {
+        const amount = portion + (rank < extras ? 1 : 0);
+        const moved = delta > 0 ? Math.min(shares[i], amount) : amount;
+        shares[i] += delta > 0 ? -moved : moved;
+        remaining -= moved;
+      });
+      if (delta > 0) eligible = eligible.filter(i => shares[i] > 0);
+    }
+    return shares;
+  }
+
+  function stateData(results, abbr, partyIds) {
     const fips = Object.keys(results.states).find(id => results.states[id].po === abbr);
     const national = [0, 0, 0, 0];
     for (const state of Object.values(results.states)) {
@@ -32,30 +69,56 @@ const CountySwing = (() => {
     }
     const national24 = national[0] / (national[0] + national[1]);
     const national20 = national[2] / (national[2] + national[3]);
+    const dem = partyIds.indexOf("D"), rep = partyIds.indexOf("R");
+    const independent = partyIds.indexOf("I");
+    const other = independent >= 0 ? independent : partyIds.findIndex(id => id !== "D" && id !== "R");
     const rows = Object.entries(results.counties)
       .filter(([id, row]) => id.slice(0, 2) === fips && row.D + row.R > 0)
       .map(([id, row]) => {
-        const votes = row.D + row.R;
-        const base = row.D / votes;
+        const twoParty = row.D + row.R;
+        const votes = Math.max(twoParty, row.T);
+        const demShare = row.D / twoParty;
         const priorVotes = row.p ? row.p[0] + row.p[1] : 0;
-        const pvi = priorVotes ? .75 * (base - national24) + .25 * (row.p[1] / priorVotes - national20) : null;
-        return { id, name: row.n, votes, base, pvi };
+        const pvi = priorVotes ? .75 * (demShare - national24) + .25 * (row.p[1] / priorVotes - national20) : null;
+        const counts = partyIds.map(() => 0);
+        if (dem >= 0) counts[dem] = row.D;
+        if (rep >= 0) counts[rep] = row.R;
+        const unassigned = votes - sum(counts);
+        if (other >= 0) counts[other] += unassigned;
+        else if (dem >= 0 && rep >= 0) {
+          counts[dem] += unassigned * demShare;
+          counts[rep] += unassigned * (1 - demShare);
+        } else counts[0] += unassigned;
+        return { id, name: row.n, votes, base: counts.map(value => value / votes), pvi };
       });
     return { fips, rows };
   }
 
-  function swing(rows, target, method) {
-    const weights = new Map(rows.map(row => [row.id,
-      method === "pvi" && row.pvi !== null ? 1 / (1 + Math.abs(row.pvi) / .25) : 1]));
-    const projected = (row, shift) => clamp(row.base + shift * weights.get(row.id));
-    let low = -4, high = 4;
-    for (let i = 0; i < 45; i++) {
-      const mid = (low + high) / 2;
-      if (weightedShare(rows, row => projected(row, mid)) < target) low = mid;
-      else high = mid;
-    }
-    const shift = (low + high) / 2;
-    return rows.map(row => ({ ...row, share: target === 0 || target === 1 ? target : projected(row, shift) }));
+  // Each party that loses share supplies the parties that gain. Redistribute its loss across
+  // counties with a common shift, or scale that shift by county lean in PVI mode.
+  function swing(rows, targets, method) {
+    const shifts = targets.map((target, i) => target / SHARE_UNITS - weightedShare(rows, row => row.base[i]));
+    const gains = shifts.map(shift => Math.max(0, shift));
+    const totalGains = sum(gains);
+    const projected = rows.map(row => ({ ...row, shares: row.base.slice() }));
+    if (totalGains < 1e-12) return projected;
+    const weights = rows.map(row => method === "pvi" && row.pvi !== null ? 1 / (1 + Math.abs(row.pvi) / .25) : 1);
+    shifts.forEach((shift, party) => {
+      if (shift >= -1e-12) return;
+      let low = 0, high = 4;
+      const take = (row, rate, i) => Math.min(row.base[party], rate * weights[i]);
+      for (let i = 0; i < 45; i++) {
+        const mid = (low + high) / 2;
+        if (weightedShare(rows, (row, j) => take(row, mid, j)) < -shift) low = mid;
+        else high = mid;
+      }
+      rows.forEach((row, i) => {
+        const loss = take(row, (low + high) / 2, i);
+        projected[i].shares[party] -= loss;
+        gains.forEach((gain, recipient) => { projected[i].shares[recipient] += loss * gain / totalGains; });
+      });
+    });
+    return projected;
   }
 
   function rewind(feature) {
@@ -97,145 +160,179 @@ const CountySwing = (() => {
   function render(container, options) {
     const { states, parties, saved, onApply, onStateChange, esc } = options;
     let current = options.state;
-    if (!parties.D || !parties.R) {
-      container.textContent = "County scenarios require the 2024 Democratic and Republican parties.";
-      return;
-    }
+    const partyIds = parties.map(party => party.id);
+    let source, rows = [], baseline = [], targets = [], locks = [], paths = [], loadId = 0;
+
     container.innerHTML = `
       <h3>County swing editor</h3>
-      <p class="county-note">Set a statewide two-party vote share. County turnout stays at 2024 levels.</p>
+      <p class="county-note">Adjust statewide party shares. The other unlocked parties split the change equally, and county turnout stays at 2024 levels.</p>
       <div class="county-controls">
         <label>State <select data-field="state">${states.map(([name, abbr]) => `<option value="${abbr}"${abbr === current ? " selected" : ""}>${esc(name)}</option>`).join("")}</select></label>
-        <label>Party <select data-field="party"><option value="D">${esc(parties.D.name)}</option><option value="R">${esc(parties.R.name)}</option></select></label>
         <label>Swing method <select data-field="method"><option value="uniform">Uniform</option><option value="pvi">PVI-weighted</option></select></label>
-        <label>Target share (%) <input data-field="target" type="number" min="0" max="100" step=".01" inputmode="decimal"></label>
       </div>
-      <label class="county-slider">Adjust vote share
-        <input data-field="slider" type="range" min="0" max="100" step=".01">
-        <span class="county-slider-scale" aria-hidden="true"><span>0%</span><span>50%</span><span>100%</span></span>
-      </label>
+      <div class="county-party-sliders">${parties.map((party, i) => `
+        <div class="county-party-row">
+          <label for="county-slider-${i}"><span class="county-party-color" style="background:${esc(party.color)}"></span>${esc(party.name)}</label>
+          <input id="county-slider-${i}" type="range" min="0" max="100" step=".01">
+          <input type="number" min="0" max="100" step=".01" inputmode="decimal" aria-label="${esc(party.name)} target share (%)">
+          <label class="county-lock"><input type="checkbox" aria-label="Lock ${esc(party.name)} share"> Lock</label>
+        </div>`).join("")}
+      </div>
       <div class="county-actions">
-        <button type="button" class="scenario-btn" data-action="reset">Reset to 2024 share</button>
+        <button type="button" class="scenario-btn" data-action="reset">Reset to 2024 shares</button>
         <button type="button" class="scenario-btn" data-action="apply">Apply to presidential map</button>
       </div>
       <p class="county-status" aria-live="polite">Loading county results...</p>
       <div class="county-map"></div>
       <div class="county-legend" aria-label="County winning margin legend">
-        ${[["D", parties.D], ["R", parties.R]].map(([id, side]) => `
-          <div><strong>${esc(side.name)}</strong>
-            ${[[.025,"Under 5 pp"],[.10,"5 to under 15 pp"],[.20,"15+ pp"]].map(([margin,label]) => `
-              <span><i style="background:${esc(marginShade(side.color, margin))}"></i>${label}</span>`).join("")}
-          </div>`).join("")}
+        ${parties.map(party => `<div><strong>${esc(party.name)}</strong>
+          ${[[.025,"Under 5 pp"],[.10,"5 to under 15 pp"],[.20,"15+ pp"]].map(([margin,label]) => `
+            <span><i style="background:${esc(marginShade(party.color, margin))}"></i>${label}</span>`).join("")}
+        </div>`).join("")}
         <span><i class="county-neutral"></i>Tied or no returns</span>
       </div>
       <div class="county-table"></div>
       <details><summary>How the swing works</summary>
-        <p>Uniform applies the same percentage-point shift to every county, with shares bounded at 0% and 100%. The editor adjusts the shift until the vote-weighted result matches your target.</p>
-        <p>PVI-weighted uses a county lean derived from the Democratic two-party share relative to the national share, weighted 75% for 2024 and 25% for 2020. Each county moves by the swing multiplied by <code>1 / (1 + |county lean| / 25 points)</code>. Counties with no comparable 2020 result get the full shift.</p>
-        <p>Split electoral districts stay as edited when you apply a statewide result. Alaska uses state House districts and Connecticut uses planning regions.
+        <p>Uniform shifts each losing party by the same number of percentage points across counties until its statewide target is met, bounded by how much it can lose in each county. Parties gaining support divide that shift according to their statewide gains.</p>
+        <p>PVI-weighted scales that shift by <code>1 / (1 + |county lean| / 25 points)</code>. The county lean is based on the Democratic two-party share relative to the national two-party share, weighted 75% for 2024 and 25% for 2020. Areas with no comparable 2020 result get the full shift.</p>
+        <p>Other 2024 votes start under Independent when that party is present. Split electoral districts keep their existing picks when you apply a statewide result. Alaska uses state House districts and Connecticut uses planning regions.
         <a href="https://zachzc3.github.io/politics/">County returns and boundaries</a></p>
       </details>`;
     const field = key => container.querySelector(`[data-field="${key}"]`);
-    const target = field("target"), slider = field("slider");
-    const state = field("state"), party = field("party"), method = field("method");
+    const state = field("state"), method = field("method");
     const status = container.querySelector(".county-status");
     const map = container.querySelector(".county-map");
     const table = container.querySelector(".county-table");
     const apply = container.querySelector('[data-action="apply"]');
     const reset = container.querySelector('[data-action="reset"]');
-    party.value = options.party;
-    let source, rows = [], baseline = 0, paths = [], loadId = 0, activeTarget = null;
-    const asParty = share => party.value === "D" ? share : 1 - share;
-    const show = () => {
-      const value = target.valueAsNumber;
-      if (!rows.length || !Number.isFinite(value) || value < 0 || value > 100) {
-        apply.disabled = true;
-        activeTarget = null;
-        if (rows.length) status.textContent = "Enter a target share from 0 to 100.";
-        return;
-      }
-      slider.value = value;
-      slider.setAttribute("aria-valuetext", `${parties[party.value].name} ${percent(value / 100)}`);
-      activeTarget = asParty(value / 100);
-      const projected = swing(rows, activeTarget, method.value);
+    const controls = Array.from(container.querySelectorAll(".county-party-row"), group => ({
+      slider: group.querySelector('input[type="range"]'),
+      number: group.querySelector('input[type="number"]'),
+      lock: group.querySelector('input[type="checkbox"]'),
+    }));
+
+    const rank = shares => {
+      const ranked = shares.map((share, i) => ({ share, i })).sort((a,b)=>b.share-a.share);
+      const margin = ranked[0].share - (ranked[1]?.share || 0);
+      return { i: margin > 1e-10 ? ranked[0].i : -1, margin };
+    };
+    const sync = skipNumber => {
+      const available = sum(targets.filter((_,i)=>!locks[i]));
+      const unlocked = locks.filter(lock=>!lock).length;
+      controls.forEach(({slider,number,lock}, i) => {
+        const disabled = !rows.length || locks[i] || unlocked < 2;
+        slider.disabled = number.disabled = disabled;
+        lock.disabled = !rows.length;
+        lock.checked = Boolean(locks[i]);
+        slider.max = number.max = (disabled ? targets[i] ?? 10000 : available) / 100;
+        slider.value = ((targets[i] ?? 0) / 100).toFixed(2);
+        if (number !== skipNumber) number.value = slider.value;
+        slider.setAttribute("aria-valuetext", unitsPct(targets[i] ?? 0));
+      });
+    };
+    const show = skipNumber => {
+      sync(skipNumber);
+      if (!rows.length) return;
+      const projected = swing(rows, targets, method.value);
       const byId = new Map(projected.map(row => [row.id, row]));
-      const isFlip = row => Math.sign(row.share - .5) !== Math.sign(row.base - .5);
+      const isFlip = row => rank(row.shares).i !== rank(row.base).i;
       const flips = projected.filter(isFlip).length;
-      apply.disabled = false;
-      status.textContent = `2024 ${percent(asParty(baseline))} | Scenario ${percent(asParty(weightedShare(projected, row => row.share)))} | ${flips} areas change leader`;
+      const leader = rank(targets.map(value => value / SHARE_UNITS));
+      status.textContent = `Total ${unitsPct(sum(targets))} | ${leader.i < 0 ? "Statewide tie" : `${parties[leader.i].name} +${(100 * leader.margin).toFixed(2)} pp statewide`} | ${flips} areas change leader`;
       for (const countyPath of paths) {
         const row = byId.get(countyPath.dataset.county);
-        const margin = row ? Math.abs(2 * row.share - 1) : 0;
-        const winner = margin > 1e-10 ? parties[row.share > .5 ? "D" : "R"] : null;
-        countyPath.setAttribute("fill", winner ? marginShade(winner.color, margin) : "var(--map-empty)");
+        const result = row && rank(row.shares);
+        const winner = result && parties[result.i];
+        countyPath.setAttribute("fill", winner ? marginShade(winner.color,result.margin) : "var(--map-empty)");
         countyPath.firstElementChild.textContent = row
-          ? `${row.name} | ${parties[party.value].name} ${percent(asParty(row.share))} | ${winner ? `${winner.name} +${(100 * margin).toFixed(2)} pp` : "Tied"}`
+          ? `${row.name} | ${winner ? `${winner.name} +${(100 * result.margin).toFixed(2)} pp` : "Tied"} | ${parties.map((p,i)=>`${p.abbr} ${percent(row.shares[i])}`).join(" / ")}`
           : "No returns";
       }
-      projected.sort((a, b) => Number(isFlip(b)) - Number(isFlip(a)) || b.votes - a.votes);
-      table.innerHTML = `<table><thead><tr><th scope="col">County or district</th><th scope="col">2024</th><th scope="col">Scenario</th><th scope="col">Change</th><th scope="col">Lean</th></tr></thead><tbody>
-        ${projected.map(row => `<tr${isFlip(row) ? ' class="county-flip"' : ""}><th scope="row">${esc(row.name)}</th><td>${percent(asParty(row.base))}</td>
-        <td>${percent(asParty(row.share))}</td><td>${signed(asParty(row.share) - asParty(row.base))} pp</td>
+      projected.sort((a,b)=>Number(isFlip(b))-Number(isFlip(a)) || b.votes-a.votes);
+      table.innerHTML = `<table><thead><tr><th scope="col">County or district</th>${parties.map(p=>`<th scope="col">${esc(p.abbr)}</th>`).join("")}<th scope="col">Lean</th></tr></thead><tbody>
+        ${projected.map(row=>`<tr${isFlip(row) ? ' class="county-flip"' : ""}><th scope="row">${esc(row.name)}</th>
+        ${row.shares.map((share,i)=>`<td title="2024: ${percent(row.base[i])}">${percent(share)} <small>${signed(share-row.base[i])} pp</small></td>`).join("")}
         <td>${row.pvi === null ? "n/a" : `${row.pvi >= 0 ? "D" : "R"}+${(100 * Math.abs(row.pvi)).toFixed(1)}`}</td></tr>`).join("")}
         </tbody></table>`;
     };
-    const setShare = share => { target.value = (100 * asParty(share)).toFixed(2); };
     const loadState = async () => {
       const id = ++loadId;
       rows = []; paths = [];
-      target.disabled = slider.disabled = true;
-      apply.disabled = true;
-      reset.disabled = true;
+      apply.disabled = reset.disabled = true;
       table.innerHTML = "";
       map.textContent = "";
-      const region = stateData(source, current);
+      const region = stateData(source, current, partyIds);
       rows = region.rows;
-      if (!rows.length) { status.textContent = "No county-level results are available for this selection."; return; }
-      baseline = weightedShare(rows, row => row.base);
-      method.value = saved[current]?.method || "uniform";
-      setShare(saved[current]?.target ?? baseline);
-      target.disabled = slider.disabled = false;
-      reset.disabled = false;
+      if (!rows.length) { status.textContent = "No county-level results are available for this selection."; sync(); return; }
+      baseline = roundShares(partyIds.map((_,i)=>weightedShare(rows, row=>row.base[i])));
+      const scenario = saved[current];
+      targets = baseline.slice();
+      locks = partyIds.map(id=>Boolean(scenario?.locks?.includes(id)));
+      if (scenario?.shares) {
+        const values = partyIds.map(id=>Math.max(0, Number(scenario.shares[id]) || 0));
+        if (sum(values)) targets = roundShares(values);
+      } else if (Number.isFinite(scenario?.target) && partyIds.includes("D") && partyIds.includes("R")) {
+        const dem = partyIds.indexOf("D"), rep = partyIds.indexOf("R");
+        const majorPartyShare = baseline[dem] + baseline[rep];
+        targets[dem] = Math.round(majorPartyShare * scenario.target);
+        targets[rep] = majorPartyShare - targets[dem];
+      }
+      method.value = scenario?.method || "uniform";
+      apply.disabled = reset.disabled = false;
       show();
       try {
         const features = await mapPaths(region.fips);
         if (id !== loadId || !container.isConnected) return;
         map.innerHTML = `<svg viewBox="0 0 ${WIDTH} ${HEIGHT}" role="img" aria-label="Projected county winners by margin">
-          ${features.filter(feature => feature.d).map(feature => `<path data-county="${feature.id}" d="${feature.d}"><title></title></path>`).join("")}
-        </svg>`;
+          ${features.filter(feature=>feature.d).map(feature=>`<path data-county="${feature.id}" d="${feature.d}"><title></title></path>`).join("")}</svg>`;
         paths = Array.from(map.querySelectorAll("[data-county]"));
         show();
       } catch {
         if (id === loadId && container.isConnected) map.textContent = "Map boundaries could not load. County results are available below.";
       }
     };
-    state.addEventListener("change", () => { current = state.value; onStateChange(current); loadState(); });
-    party.addEventListener("change", () => {
-      options.onPartyChange(party.value);
-      setShare(activeTarget ?? baseline);
-      show();
+    controls.forEach(({slider,number,lock}, i) => {
+      let dragStart, numberStart;
+      slider.addEventListener("pointerdown", ()=>{ dragStart = targets.slice(); });
+      slider.addEventListener("pointerup", ()=>{ dragStart = null; });
+      slider.addEventListener("pointercancel", ()=>{ dragStart = null; });
+      slider.addEventListener("input", ()=>{
+        targets = redistribute(dragStart || targets,i,slider.valueAsNumber * 100,locks);
+        show();
+      });
+      number.addEventListener("focus", ()=>{ numberStart = targets.slice(); });
+      number.addEventListener("input", ()=>{
+        if (!Number.isFinite(number.valueAsNumber)) return;
+        targets = redistribute(numberStart || targets,i,number.valueAsNumber * 100,locks);
+        show(number);
+      });
+      number.addEventListener("blur", ()=>{
+        numberStart = null;
+        show();
+      });
+      lock.addEventListener("change", ()=>{ locks[i] = lock.checked; sync(); });
     });
+    state.addEventListener("change", ()=>{ current = state.value; onStateChange(current); loadState(); });
     method.addEventListener("change", show);
-    target.addEventListener("input", show);
-    slider.addEventListener("input", () => {
-      target.value = slider.value;
-      show();
+    reset.addEventListener("click", ()=>{ targets = baseline.slice(); locks = partyIds.map(()=>false); show(); });
+    apply.addEventListener("click", ()=>{
+      const leader = rank(targets.map(value=>value / SHARE_UNITS));
+      onApply(current,{
+        shares: Object.fromEntries(partyIds.map((id,i)=>[id,targets[i]])),
+        method: method.value,
+        locks: partyIds.filter((_,i)=>locks[i]),
+      },partyIds[leader.i]);
     });
-    reset.addEventListener("click", () => { setShare(baseline); show(); });
-    apply.addEventListener("click", () => {
-      if (activeTarget !== null) onApply(current, activeTarget, method.value);
-    });
-    state.disabled = target.disabled = slider.disabled = apply.disabled = reset.disabled = true;
-    if (!resultsRequest) resultsRequest = loadJson("results.json").catch(error => { resultsRequest = null; throw error; });
-    resultsRequest.then(results => {
+
+    state.disabled = apply.disabled = reset.disabled = true;
+    sync();
+    if (!resultsRequest) resultsRequest = loadJson("results.json").catch(error=>{ resultsRequest = null; throw error; });
+    resultsRequest.then(results=>{
       if (!container.isConnected) return;
       source = results;
       state.disabled = false;
       loadState();
-    }).catch(() => {
-      status.textContent = "County results could not load. Reopen Counties to try again.";
-    });
+    }).catch(()=>{ status.textContent = "County results could not load. Reopen Counties to try again."; });
   }
-
-  return { render, stateData, swing, weightedShare };
+  return { render, stateData, swing, weightedShare, roundShares, redistribute };
 })();

@@ -110,7 +110,6 @@ let parties = structuredClone(DEFAULT_PARTIES);
 let electionMeta = { ...DEFAULT_ELECTION_META };
 let presidentView = "map";
 let countyState = "AZ";
-let countyParty = "D";
 let countyScenarios = {};
 let brushStrength = "safe";
 let brushMode = "cycle"; // "cycle" | "clear" | "details" | a party id (paint that party)
@@ -691,17 +690,15 @@ function renderPresidentCenter(){
     c.appendChild(panel);
     CountySwing.render(panel, {
       states: STATES.filter(([,abbr]) => included[abbr] !== false),
-      parties: {D: partyOf("D"), R: partyOf("R")},
+      parties,
       state: included[countyState] === false ? STATES.find(([,abbr]) => included[abbr] !== false)?.[1] : countyState,
       saved: countyScenarios,
-      party: countyParty,
-      onPartyChange: id=>{ countyParty = id; },
       onStateChange: abbr=>{ countyState = abbr; },
       esc,
-      onApply: (abbr,target,method)=>{
-        countyScenarios[abbr] = {target,method};
-        if(Math.abs(target - .5) < 1e-9) delete assignments[abbr];
-        else assignments[abbr] = {party:target > .5 ? "D" : "R", strength:assignments[abbr]?.strength || "safe"};
+      onApply: (abbr,scenario,winner)=>{
+        countyScenarios[abbr] = scenario;
+        if(!winner) delete assignments[abbr];
+        else assignments[abbr] = {party:winner, strength:assignments[abbr]?.strength || "safe"};
         save();
         renderAll();
         toast(`Applied the county scenario to ${STATES.find(state=>state[1]===abbr)[0]}.`);

@@ -273,9 +273,13 @@ svg.usmap path, svg.usmap circle, .house-cell, .seat, .tool-btn, .split-chip{tou
 .county-table thead{position:sticky;top:0;background:var(--panel-2)}
 .county-flip{background:var(--panel-2)}
 
-.county-slider{display:grid;gap:3px;color:var(--muted);font-size:.82rem;font-weight:600;margin:12px 0}
-.county-slider input{width:100%;margin:0;accent-color:var(--accent)}
-.county-slider-scale{display:flex;justify-content:space-between;font-size:.74rem;font-weight:400}
+.county-party-sliders{display:grid;gap:8px;margin:12px 0}
+.county-party-row{display:grid;grid-template-columns:minmax(85px,1fr) minmax(45px,2fr) 5.5em auto;gap:8px;align-items:center;font-size:.82rem}
+.county-party-row input[type="range"]{min-width:0;width:100%;margin:0;accent-color:var(--accent)}
+.county-party-row input[type="number"]{width:100%;min-width:0;padding:4px;border:1px solid var(--line);border-radius:5px;background:var(--panel-2);color:var(--ink);font:inherit}
+.county-party-color{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px}
+.county-lock{white-space:nowrap}
+.county-table small{display:block;color:var(--muted);font-size:.7rem}
 .county-legend,.county-legend div,.county-legend span{display:flex;align-items:center;gap:6px}
 .county-legend{flex-wrap:wrap;column-gap:20px;margin:8px 0;color:var(--muted);font-size:.75rem}
 .county-legend div{flex-wrap:wrap;gap:8px}
