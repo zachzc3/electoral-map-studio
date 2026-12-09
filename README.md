@@ -8,6 +8,11 @@ a fictional future election, an alternate-history "what if," or just a personal 
 
 ## Features
 
+- **Election year** loads a historical presidential baseline from 1804 through 2024.
+  Vote allocations, candidates, split results, and votes that were not counted can all
+  be edited. Modern state outlines are used as a reference. The congressional simulators
+  are available in 2024 mode. Save a named scenario before switching years to revisit it later.
+
 - **President tab** — real US state shapes (not a cartogram). A tool bar above the map picks
   what a tap does: cycle parties, paint one party, clear, or open the detail panel (edit
   electoral votes, include/exclude a state entirely, or set its winner directly). Desktop
@@ -15,7 +20,7 @@ a fictional future election, an alternate-history "what if," or just a personal 
 - **Live result** — declares the winner, a 269-269 tie, or a contingent election; shows the
   fewest states the runner-up needs to flip, the fewest flips that deny the leader a majority,
   and every state not rated Safe
-- **Fully custom parties** — up to 6, each with its own name, abbreviation, and color
+- **Fully custom parties** — up to 6 in 2024 and 12 in historical mode, each with its own name, abbreviation, and color
 - **Safe / Likely / Lean / Tilt** confidence grading per state, like a real forecast map
 - **Maine & Nebraska congressional-district splits** modeled as their own 1-EV chips,
   alongside each state's 2 at-large votes
@@ -35,6 +40,13 @@ a fictional future election, an alternate-history "what if," or just a personal 
   your device unless you share a link
 
 ## Data sources
+
+- 1804 through 2020 presidential votes: [National Archives results](https://www.archives.gov/electoral-college/results)
+  via the [DataHub state-by-candidate transcription](https://datahub.io/core/us-presidential-elections).
+  This range begins with the first election under the 12th Amendment's separate presidential ballot.
+- Historical candidate party labels and colors are adapted from [the Politics project's election data](https://github.com/zachzc3/politics/tree/main/data/studio)
+  (CC BY-SA 4.0). Electoral-vote labels use the center of a maximum inscribed circle in
+  each state's largest polygon, with external callouts for small Northeast states.
 
 - 2024 presidential result, 2020-census electoral vote / House apportionment, and current
   Senate party control: verified against public certified results.
@@ -56,3 +68,4 @@ file server (e.g. `python -m http.server`).
 | `style.css` | All styling |
 | `state_paths.js` | Real US state boundary SVG path data |
 | `app.js` | All interactive logic — data, rendering, event handling |
+| `historical_elections.js` | Historical presidential election baselines |

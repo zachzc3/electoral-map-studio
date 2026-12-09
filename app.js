@@ -54,24 +54,23 @@ const REAL_HOUSE = {
   WI:"R",WY:"R"
 };
 const MAP_VIEWBOX = "0 0 1020 593";
-// Hand-placed label positions (and, for the 9 small Northeast states, a combined "XX N"
-// callout position instead) lifted from a cleanly hand-drawn reference map, rather than
-// computed — a curated position beats any generic centering algorithm.
+// Interior labels are centered in the largest open area of each state's largest
+// land shape. Small Northeast states keep their outside callouts.
 const LABEL_POS = {
-  AK:{x:110,y:504,callout:false}, AL:{x:641,y:422,callout:false}, AR:{x:534,y:384,callout:false},
-  AZ:{x:182,y:368,callout:false}, CA:{x:55,y:298,callout:false}, CO:{x:297.22601,y:281.55011,callout:false},
-  FL:{x:743,y:505,callout:false}, GA:{x:697,y:419,callout:false}, HI:{x:261,y:565,callout:false},
-  IA:{x:513,y:224,callout:false}, ID:{x:183,y:162,callout:false}, IL:{x:579,y:261,callout:false},
-  IN:{x:630,y:262,callout:false}, KS:{x:434,y:303,callout:false}, KY:{x:666,y:311,callout:false},
-  LA:{x:536,y:452,callout:false}, ME:{x:874,y:110,callout:false}, MI:{x:645,y:193,callout:false},
-  MN:{x:484,y:129,callout:false}, MO:{x:525,y:306,callout:false}, MS:{x:587,y:428,callout:false},
-  MT:{x:270,y:100,callout:false}, NC:{x:763,y:342,callout:false}, ND:{x:405,y:103,callout:false},
-  NE:{x:411,y:232,callout:false}, NM:{x:290,y:381,callout:false}, NV:{x:120,y:242,callout:false},
-  NY:{x:798,y:167,callout:false}, OH:{x:685,y:248,callout:false}, OK:{x:451,y:370,callout:false},
-  OR:{x:88,y:136,callout:false}, PA:{x:764,y:220,callout:false}, SC:{x:745,y:380,callout:false},
-  SD:{x:405,y:170,callout:false}, TN:{x:633,y:353,callout:false}, TX:{x:410,y:458,callout:false},
-  UT:{x:209,y:265,callout:false}, VA:{x:767,y:294,callout:false}, WA:{x:105,y:62,callout:false},
-  WI:{x:561,y:163,callout:false}, WV:{x:730,y:281,callout:false}, WY:{x:290,y:191,callout:false},
+  AK:{x:122.9,y:490.0,callout:false}, AL:{x:651.4,y:419.3,callout:false}, AR:{x:541.7,y:369.8,callout:false},
+  AZ:{x:197.2,y:373.6,callout:false}, CA:{x:79.9,y:301.0,callout:false}, CO:{x:327.7,y:274.2,callout:false},
+  FL:{x:767.3,y:516.1,callout:false}, GA:{x:719.0,y:418.5,callout:false}, HI:{x:331.6,y:566.6,callout:false},
+  IA:{x:517.6,y:213.0,callout:false}, ID:{x:182.7,y:150.5,callout:false}, IL:{x:591.4,y:251.2,callout:false},
+  IN:{x:646.0,y:261.0,callout:false}, KS:{x:462.9,y:292.1,callout:false}, KY:{x:680.1,y:297.7,callout:false},
+  LA:{x:543.0,y:436.4,callout:false}, ME:{x:877,y:107,callout:false}, MI:{x:662.1,y:186.0,callout:false},
+  MN:{x:503.3,y:104.5,callout:false}, MO:{x:540.9,y:299.3,callout:false}, MS:{x:595.5,y:404.0,callout:false},
+  MT:{x:247.3,y:85.9,callout:false}, NC:{x:794.3,y:332.5,callout:false}, ND:{x:415.0,y:93.0,callout:false},
+  NE:{x:413.7,y:224.3,callout:false}, NM:{x:299.1,y:372.8,callout:false}, NV:{x:131.0,y:224.8,callout:false},
+  NY:{x:818.3,y:153.5,callout:false}, OH:{x:696.7,y:242.0,callout:false}, OK:{x:471.9,y:360.4,callout:false},
+  OR:{x:105.6,y:126.4,callout:false}, PA:{x:795.7,y:208.0,callout:false}, SC:{x:762.3,y:375.6,callout:false},
+  SD:{x:424.5,y:159.1,callout:false}, TN:{x:665.9,y:341.9,callout:false}, TX:{x:441.9,y:460.6,callout:false},
+  UT:{x:217.2,y:261.1,callout:false}, VA:{x:786.6,y:283.1,callout:false}, WA:{x:122.8,y:49.5,callout:false},
+  WI:{x:575.3,y:148.8,callout:false}, WV:{x:735.3,y:278.1,callout:false}, WY:{x:285.8,y:180.4,callout:false},
   CT:{x:918,y:228,callout:true}, DC:{x:864,y:327,callout:true}, DE:{x:891,y:284,callout:true},
   MA:{x:927,y:164,callout:true}, MD:{x:883,y:305,callout:true}, NH:{x:800,y:58,callout:true},
   NJ:{x:898,y:260,callout:true}, RI:{x:925,y:199,callout:true}, VT:{x:790,y:82,callout:true},
@@ -81,32 +80,35 @@ const LABEL_POS = {
 // ME-1, NE-1, NE-3, or a district on a state you've toggled districts on for — has no curated
 // spot, so it falls back to a small computed position offset from that state's own label.
 const SPLIT_INSET = {
-  "ME-2": {cx:889, cy:66, r:14, labelX:880, labelY:75},
-  "NE-2": {cx:457, cy:236, r:14, labelX:448, labelY:245},
+  "ME-2": {cx:889, cy:66, r:14, labelX:889, labelY:66},
+  "NE-2": {cx:457, cy:236, r:14, labelX:457, labelY:236},
 };
 function fallbackInsetPos(stateAbbr, districtIndex){
   const base = LABEL_POS[stateAbbr];
   if(!base) return {cx:0,cy:0,r:10,labelX:0,labelY:4};
   const angle = districtIndex * 2.4; // spread multiple fallback insets apart visually
   const cx = base.x + 26 + Math.cos(angle)*16, cy = base.y - 20 + Math.sin(angle)*16;
-  return {cx, cy, r:11, labelX:cx-6, labelY:cy+4};
+  return {cx, cy, r:11, labelX:cx, labelY:cy};
 }
 // One path, drawn once, containing every small-state leader line as its own subpath.
 const LEADER_LINES_D = "m844 62 13 29m-25-5 8 17m49 50 34 3m-41 22 41 12m-57-6 51 33m-72 13 50 22m-58-2 51 26m-55-15 46 33m-79-43 61 61";
 
 /* ============================== STATE ============================== */
-let parties = [
+const DEFAULT_PARTIES = [
   {id:"D", name:"Democratic", abbr:"D", color:"#698DC5", nominee:"Kamala Harris", runningMate:"Tim Walz", homeState:"California", popularVotes:75017613},
   {id:"R", name:"Republican", abbr:"R", color:"#F07763", nominee:"Donald Trump", runningMate:"JD Vance", homeState:"Florida", popularVotes:77302580},
   {id:"I", name:"Independent", abbr:"I", color:"#8b7ab8", nominee:"", runningMate:"", homeState:"", popularVotes:null}
 ];
-let electionMeta = {
+const DEFAULT_ELECTION_META = {
   title: "2024 United States presidential election",
   date: "November 5, 2024",
   turnoutPct: 64.3,
   priorNominee: "Joe Biden",
   priorParty: "D"
 };
+let electionYear = 2024;
+let parties = structuredClone(DEFAULT_PARTIES);
+let electionMeta = { ...DEFAULT_ELECTION_META };
 let presidentView = "map"; // "map" | "summary"
 let brushStrength = "safe";
 let brushMode = "cycle"; // "cycle" | "clear" | "details" | a party id (paint that party)
@@ -126,6 +128,14 @@ function cloneDefaultDistricts(){
 }
 
 function initDefaults(){
+  electionYear = 2024;
+  parties = structuredClone(DEFAULT_PARTIES);
+  electionMeta = { ...DEFAULT_ELECTION_META };
+  assignments = {};
+  evOverrides = {};
+  included = {};
+  houseAssign = {};
+  senateAssign = {};
   STATES.forEach(s=>{
     const abbr=s[1], winner=s[4];
     assignments[abbr] = {party:winner, strength:"safe"};
@@ -143,8 +153,61 @@ function initDefaults(){
   });
 }
 
+// Maine and Nebraska's district systems started in 1972 and 1992, respectively.
+function historicalDistricts(year, abbr, votes) {
+  if (!((abbr === "ME" && year >= 1972) || (abbr === "NE" && year >= 1992))) return null;
+  const statewide = votes[0][0];
+  const districtCount = abbr === "ME" ? 2 : 3;
+  const districts = Array.from({length: districtCount}, (_, i) => ({
+    id: `${abbr}-${i+1}`, ev: 1, winner: statewide
+  }));
+  if (votes.length > 1) {
+    const district = abbr === "ME" && [2016,2020].includes(year) ||
+      abbr === "NE" && [2008,2020].includes(year);
+    if (!district || votes.length !== 2 || votes[1][1] !== 1) return null;
+    districts[1].winner = votes[1][0];
+  }
+  return {atLargeEv: 2, districts};
+}
+
+function loadElectionYear(year) {
+  initDefaults();
+  selectedState = null;
+  brushMode = "cycle";
+  if (year === 2024) return;
+  electionYear = year;
+  const [candidates, states] = HISTORICAL_ELECTIONS[year];
+  parties = candidates.map(([nominee, name, color], i) => ({
+    id: `historical-${i}`, name, color, nominee, runningMate: "", homeState: "", popularVotes: null,
+    abbr: nominee.split(" ").at(-1).slice(0, 3).toUpperCase()
+  }));
+  electionMeta = {title: `${year} United States presidential election`};
+  assignments = {};
+  districtStates = {};
+  for (const [, abbr] of STATES) {
+    const result = states[abbr];
+    included[abbr] = Boolean(result);
+    if (!result) continue;
+    const [ev, results] = result;
+    const votes = results.map(([i, count]) => [parties[i].id, count]);
+    const [[winner, leadingVotes], ...otherVotes] = votes;
+    assignments[abbr] = {party: winner, strength: "safe"};
+    const districts = historicalDistricts(year, abbr, votes);
+    if (districts) {
+      districtStates[abbr] = districts;
+    } else if (leadingVotes !== ev) {
+      const unassigned = ev - votes.reduce((sum, [, count]) => sum + count, 0);
+      const allocations = otherVotes.map(([party, count]) => ({
+        id: `${abbr}: ${partyOf(party).nominee}`, ev: count, winner: party, allocation: true
+      }));
+      if (unassigned) allocations.push({id: `${abbr}: Not counted`, ev: unassigned, winner: null, allocation: true});
+      districtStates[abbr] = {atLargeEv: leadingVotes, districts: allocations};
+    }
+  }
+}
+
 const STORE_KEY = "electoral_studio_v2";
-function snapshot(){ return {parties,assignments,districtStates,evOverrides,included,houseAssign,senateAssign,electionMeta}; }
+function snapshot(){ return {parties,assignments,districtStates,evOverrides,included,houseAssign,senateAssign,electionMeta,electionYear}; }
 function serial(){ return JSON.stringify(snapshot()); }
 // Applies a saved/shared/undone snapshot. Throws on data that isn't a usable map.
 function applyData(d){
@@ -159,7 +222,8 @@ function applyData(d){
     if(p.homeState==null) p.homeState="";
     if(p.popularVotes===undefined) p.popularVotes=null;
   });
-  electionMeta = Object.assign({}, electionMeta, d.electionMeta||{});
+  electionYear = HISTORICAL_ELECTIONS[d.electionYear] ? Number(d.electionYear) : 2024;
+  electionMeta = Object.assign({}, electionYear === 2024 ? DEFAULT_ELECTION_META : {}, d.electionMeta||{});
   if(brushMode!=="cycle" && brushMode!=="clear" && brushMode!=="details" && !partyOf(brushMode)) brushMode="cycle";
 }
 function loadSaved(){
@@ -205,7 +269,8 @@ function evOf(abbr){
   const split = districtStates[abbr];
   if(split) return split.atLargeEv + split.districts.reduce((sum,d)=>sum+d.ev, 0);
   const s = STATES.find(x=>x[1]===abbr);
-  return evOverrides[abbr] != null ? evOverrides[abbr] : s[2];
+  const era = HISTORICAL_ELECTIONS[electionYear];
+  return evOverrides[abbr] ?? (era ? era[1][abbr]?.[0] ?? 0 : s[2]);
 }
 function partyOf(id){ return parties.find(p=>p.id===id); }
 // Cycles to the next party after curId in the current party list, wrapping around;
@@ -252,7 +317,8 @@ document.getElementById("tabs").addEventListener("click", e=>{
 function renderPartyManager(){
   const el = document.createElement("div");
   el.className = "card";
-  el.innerHTML = `<h3>Parties (${parties.length}/6)</h3>`;
+  const limit = electionYear === 2024 ? 6 : 12;
+  el.innerHTML = `<h3>Parties (${parties.length}/${limit})</h3>`;
   parties.forEach(p=>{
     const row = document.createElement("div"); row.className="party-row";
     row.innerHTML = `
@@ -270,7 +336,7 @@ function renderPartyManager(){
     });
     el.appendChild(row);
   });
-  if(parties.length < 6){
+  if(parties.length < limit){
     const add = document.createElement("button");
     add.className="add-party-btn"; add.textContent="+ Add party";
     add.addEventListener("click", ()=>{
@@ -496,18 +562,13 @@ function computeTally(mode){
       const abbr=s[1];
       if(!included[abbr]) return;
       const split = districtStates[abbr];
-      if(split){
-        const a = assignments[abbr];
-        if(a && totals[a.party]!=null){ totals[a.party]+=split.atLargeEv; grandTotal+=split.atLargeEv; }
-        split.districts.forEach(d=>{
-          if(totals[d.winner]!=null){ totals[d.winner]+=d.ev; grandTotal+=d.ev; }
-        });
-      } else {
-        const ev = evOf(abbr);
-        const a = assignments[abbr];
-        if(a && totals[a.party]!=null){ totals[a.party]+=ev; grandTotal+=ev; }
-        else grandTotal+=ev;
-      }
+      const a = assignments[abbr];
+      const ev = evOf(abbr);
+      grandTotal += ev;
+      if(a && totals[a.party]!=null) totals[a.party] += split ? split.atLargeEv : ev;
+      if(split) split.districts.forEach(d=>{
+        if(totals[d.winner]!=null) totals[d.winner] += d.ev;
+      });
     });
   } else if(mode==="house"){
     STATES.forEach(s=>{
@@ -563,10 +624,14 @@ function renderPresidentLeft(){
   wrap.appendChild(renderPartyManager());
   wrap.appendChild(renderCandidateDetails());
   const reset = document.createElement("button");
-  reset.className="reset-btn"; reset.textContent="Reset to Real 2024 Result";
+  reset.className="reset-btn"; reset.textContent=`Reset to Real ${electionYear} Result`;
   reset.addEventListener("click", ()=>{
-    STATES.forEach(s=>{ assignments[s[1]] = {party:s[4], strength:"safe"}; });
-    districtStates = cloneDefaultDistricts();
+    if(electionYear === 2024){
+      STATES.forEach(([name, abbr, ev, seats, winner])=>{ assignments[abbr] = {party:winner, strength:"safe"}; });
+      districtStates = cloneDefaultDistricts();
+    } else {
+      loadElectionYear(electionYear);
+    }
     save(); renderAll();
   });
   wrap.appendChild(reset);
@@ -588,6 +653,16 @@ function applyStateVisual(el, abbr){
 
 function renderPresidentCenter(){
   const c = document.getElementById("center"); c.innerHTML="";
+  const yearControl = document.createElement("label");
+  yearControl.className = "election-year";
+  yearControl.innerHTML = `Election year <select>${[2024, ...Object.keys(HISTORICAL_ELECTIONS).map(Number).reverse()]
+    .map(year=>`<option value="${year}"${year === electionYear ? " selected" : ""}>${year}</option>`).join("")}</select>`;
+  yearControl.querySelector("select").addEventListener("change", e=>{
+    loadElectionYear(Number(e.target.value));
+    save(); renderAll();
+    document.querySelector(".election-year select").focus();
+  });
+  c.appendChild(yearControl);
   c.appendChild(renderTally("president"));
   c.appendChild(renderPresidentResult());
 
@@ -813,7 +888,7 @@ function buildMapSvg(handlers, exportColors){
   STATES.forEach(s=>{
     const abbr = s[1];
     const pos = LABEL_POS[abbr];
-    if(!pos) return;
+    if(!pos || included[abbr]===false || !evOf(abbr)) return;
     const text = document.createElementNS(SVG_NS,"text");
     text.setAttribute("x",pos.x); text.setAttribute("y",pos.y);
     text.setAttribute("class","ev-label"+(pos.callout?" callout-label":""));
@@ -833,7 +908,7 @@ function buildMapSvg(handlers, exportColors){
     const stateWinner = assignments[stateAbbr] && assignments[stateAbbr].party;
     let fallbackI = 0;
     split.districts.forEach(d=>{
-      if(d.winner === stateWinner) return;
+      if(d.allocation || d.winner === stateWinner) return;
       const inset = SPLIT_INSET[d.id] || fallbackInsetPos(stateAbbr, fallbackI++);
 
       const circle = document.createElementNS(SVG_NS,"circle");
@@ -853,6 +928,7 @@ function buildMapSvg(handlers, exportColors){
       dLabel.setAttribute("x",inset.labelX); dLabel.setAttribute("y",inset.labelY);
       dLabel.setAttribute("class","ev-label district-inset-label");
       labelAttrs(dLabel, 25);
+      if(X) dLabel.setAttribute("text-anchor","middle");
       dLabel.textContent = d.ev;
       labelLayer.appendChild(dLabel);
     });
@@ -942,12 +1018,13 @@ function renderMapView(c){
   // currently has districts turned on; only the ones that diverge also get a map inset above.
   const splitRow = document.createElement("div"); splitRow.className="split-votes";
   Object.entries(districtStates).forEach(([stateAbbr, sd])=>{
+    if(included[stateAbbr]===false) return;
     sd.districts.forEach(d=>{
       const p = partyOf(d.winner);
       const chip = document.createElement("button");
       chip.className="split-chip";
       chip.style.background = p ? p.color : "var(--map-empty)";
-      chip.title = `${d.id} (${d.ev} EV, congressional district)`;
+      chip.title = `${d.id} (${d.ev} EV)`;
       chip.innerHTML = `${esc(d.id)} <span class="n">${d.ev} EV</span>`;
       wireDistrict(chip, stateAbbr, d);
       splitRow.appendChild(chip);
@@ -957,7 +1034,11 @@ function renderMapView(c){
 
   const dbl = document.createElement("div");
   dbl.style.cssText="text-align:center;color:var(--muted-2);font-size:.78rem;margin-top:10px";
-  dbl.textContent = "Maine and Nebraska each award 2 at-large votes to the statewide winner, plus 1 per congressional district (dots on the map, or chips above). Use Details to edit a state's electoral votes or include/exclude it.";
+  if(electionYear === 2024){
+    dbl.textContent = "Maine and Nebraska award two statewide votes plus one per congressional district. Use Details to edit votes or participation.";
+  } else {
+    dbl.innerHTML = `Uses modern state outlines. States without recorded votes are shown as outlines. Split and uncounted votes are editable in the chips above. <a href="https://www.archives.gov/electoral-college/${electionYear}" target="_blank" rel="noopener">National Archives results</a>.`;
+  }
   c.appendChild(dbl);
 }
 
@@ -978,7 +1059,7 @@ function statesCarried(partyId){
     if(included[abbr]===false) return;
     const stateWinner = assignments[abbr] && assignments[abbr].party;
     sd.districts.forEach(d=>{
-      if(d.winner===partyId && d.winner!==stateWinner) extras.push(d.id.replace("-","-0"));
+      if(d.winner===partyId && d.winner!==stateWinner) extras.push(d.allocation ? `${abbr} (${d.ev} EV)` : d.id.replace("-","-0"));
     });
   });
   return {count, extras};
@@ -1457,6 +1538,13 @@ function renderSenateRight(){
 
 /* ============================== MAIN RENDER ============================== */
 function renderAll(){
+  document.getElementById("electionTag").textContent = `Real ${electionYear} presidential baseline | fully editable`;
+  if(electionYear !== 2024) activeTab = "president";
+  document.querySelectorAll("#tabs .tab-btn").forEach(button=>{
+    button.classList.toggle("active", button.dataset.tab===activeTab);
+    button.disabled = electionYear !== 2024 && button.dataset.tab !== "president";
+    button.title = button.disabled ? "Switch to 2024 to use the congressional simulators" : "";
+  });
   if(activeTab==="president"){ renderPresidentLeft(); renderPresidentCenter(); renderPresidentRight(); }
   else if(activeTab==="house"){ renderHouseLeft(); renderHouseCenter(); renderHouseRight(); }
   else { renderSenateLeft(); renderSenateCenter(); renderSenateRight(); }
