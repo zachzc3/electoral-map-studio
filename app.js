@@ -108,7 +108,10 @@ const DEFAULT_ELECTION_META = {
 let electionYear = 2024;
 let parties = structuredClone(DEFAULT_PARTIES);
 let electionMeta = { ...DEFAULT_ELECTION_META };
-let presidentView = "map"; // "map" | "summary"
+let presidentView = "map";
+let countyState = "AZ";
+let countyParty = "D";
+let countyScenarios = {};
 let brushStrength = "safe";
 let brushMode = "cycle"; // "cycle" | "clear" | "details" | a party id (paint that party)
 let assignments = {};    // abbr -> {party, strength}
@@ -131,6 +134,7 @@ function initDefaults(){
   parties = structuredClone(DEFAULT_PARTIES);
   electionMeta = { ...DEFAULT_ELECTION_META };
   assignments = {};
+  countyScenarios = {};
   evOverrides = {};
   included = {};
   houseAssign = {};
@@ -206,7 +210,7 @@ function loadElectionYear(year) {
 }
 
 const STORE_KEY = "electoral_studio_v2";
-function snapshot(){ return {parties,assignments,districtStates,evOverrides,included,houseAssign,senateAssign,electionMeta,electionYear}; }
+function snapshot(){ return {parties,assignments,districtStates,evOverrides,included,houseAssign,senateAssign,electionMeta,electionYear,countyScenarios}; }
 function serial(){ return JSON.stringify(snapshot()); }
 // Applies a saved/shared/undone snapshot. Throws on data that isn't a usable map.
 function applyData(d){
@@ -221,6 +225,7 @@ function applyData(d){
     if(p.homeState==null) p.homeState="";
     if(p.popularVotes===undefined) p.popularVotes=null;
   });
+  countyScenarios = d.countyScenarios || {};
   electionYear = HISTORICAL_ELECTIONS[d.electionYear] ? Number(d.electionYear) : 2024;
   electionMeta = Object.assign({}, electionYear === 2024 ? DEFAULT_ELECTION_META : {}, d.electionMeta||{});
   if(brushMode!=="cycle" && brushMode!=="clear" && brushMode!=="details" && !partyOf(brushMode)) brushMode="cycle";
@@ -666,7 +671,10 @@ function renderPresidentCenter(){
   c.appendChild(renderPresidentResult());
 
   const toggle = document.createElement("div"); toggle.className="view-toggle";
-  [["map","Map"],["summary","Summary"],["evedit","Adjust EVs"]].forEach(([id,label])=>{
+  if(electionYear !== 2024 && presidentView === "counties") presidentView = "map";
+  const views = [["map","Map"],["summary","Summary"],["evedit","Adjust EVs"]];
+  if(electionYear === 2024) views.push(["counties","Counties"]);
+  views.forEach(([id,label])=>{
     const b = document.createElement("button");
     b.className="view-toggle-btn"+(presidentView===id?" active":"");
     b.textContent = label;
@@ -677,6 +685,30 @@ function renderPresidentCenter(){
 
   if(presidentView==="summary"){ renderSummaryView(c); return; }
   if(presidentView==="evedit"){ renderEvEditorView(c); return; }
+  if(presidentView==="counties"){
+    const panel = document.createElement("section");
+    panel.className = "card county-editor";
+    c.appendChild(panel);
+    CountySwing.render(panel, {
+      states: STATES.filter(([,abbr]) => included[abbr] !== false),
+      parties: {D: partyOf("D"), R: partyOf("R")},
+      state: included[countyState] === false ? STATES.find(([,abbr]) => included[abbr] !== false)?.[1] : countyState,
+      saved: countyScenarios,
+      party: countyParty,
+      onPartyChange: id=>{ countyParty = id; },
+      onStateChange: abbr=>{ countyState = abbr; },
+      esc,
+      onApply: (abbr,target,method)=>{
+        countyScenarios[abbr] = {target,method};
+        if(Math.abs(target - .5) < 1e-9) delete assignments[abbr];
+        else assignments[abbr] = {party:target > .5 ? "D" : "R", strength:assignments[abbr]?.strength || "safe"};
+        save();
+        renderAll();
+        toast(`Applied the county scenario to ${STATES.find(state=>state[1]===abbr)[0]}.`);
+      }
+    });
+    return;
+  }
   renderMapView(c);
 }
 

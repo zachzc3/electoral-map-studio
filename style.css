@@ -256,3 +256,19 @@ svg.usmap path, svg.usmap circle, .house-cell, .seat, .tool-btn, .split-chip{tou
   .seat{min-height:30px}
 }
 @media (prefers-reduced-motion:reduce){ .toast{transition:none} .tally-seg{transition:none} }
+
+.county-editor{max-width:900px;margin:0 auto}
+.county-controls,.county-actions{display:flex;flex-wrap:wrap;align-items:end;gap:10px;margin:10px 0}
+.county-controls label{display:grid;gap:4px;font-size:.82rem;color:var(--muted)}
+.county-controls select,.county-controls input{min-width:0;max-width:100%;padding:6px;border:1px solid var(--line);border-radius:6px;background:var(--panel-2);color:var(--ink);font:inherit}
+.county-controls input{width:9ch}
+.county-note,.county-editor details,.county-status{color:var(--muted);font-size:.86rem}
+.county-map svg{display:block;width:100%;max-height:300px;margin:8px auto}
+.county-map path{stroke:var(--bg);stroke-width:.7}
+.county-map path:hover{stroke:var(--ink);stroke-width:1.5}
+.county-table{max-height:19rem;overflow:auto;margin:12px 0}
+.county-table table{width:100%;border-collapse:collapse;font-size:.8rem;font-variant-numeric:tabular-nums}
+.county-table th,.county-table td{text-align:right;padding:5px 6px;border-bottom:1px solid var(--line);white-space:nowrap}
+.county-table th:first-child{text-align:left;white-space:normal}
+.county-table thead{position:sticky;top:0;background:var(--panel-2)}
+.county-flip{background:var(--panel-2)}
