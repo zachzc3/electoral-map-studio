@@ -111,6 +111,7 @@ let electionMeta = { ...DEFAULT_ELECTION_META };
 let presidentView = "map";
 let countyState = "AZ";
 let countyMode = "national";
+let countyColors = "scenario";
 let countySelection = null;
 let countyScenarios = {};
 let brushStrength = "safe";
@@ -695,6 +696,8 @@ function renderPresidentCenter(){
       year: electionYear,
       county: countySelection,
       mode: countyMode,
+      colors: countyColors,
+      onColorChange: colors=>{ countyColors = colors; },
       onModeChange: mode=>{ countyMode = mode; },
       onCountyChange: id=>{ countySelection = id; },
       parties,
