@@ -45,8 +45,8 @@ a fictional future election, an alternate-history "what if," or just a personal 
   via the [DataHub state-by-candidate transcription](https://datahub.io/core/us-presidential-elections).
   This range begins with the first election under the 12th Amendment's separate presidential ballot.
 - Historical candidate party labels and colors are adapted from [the Politics project's election data](https://github.com/zachzc3/politics/tree/main/data/studio)
-  (CC BY-SA 4.0). Electoral-vote labels use the center of a maximum inscribed circle in
-  each state's largest polygon, with external callouts for small Northeast states.
+  (CC BY-SA 4.0). Map labels follow the reference positions, with outside callouts for small Northeast states.
+  A state label excludes electoral votes already shown in that state's district circles.
 
 - 2024 presidential result, 2020-census electoral vote / House apportionment, and current
   Senate party control: verified against public certified results.

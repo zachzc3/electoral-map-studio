@@ -54,23 +54,23 @@ const REAL_HOUSE = {
   WI:"R",WY:"R"
 };
 const MAP_VIEWBOX = "0 0 1020 593";
-// Interior labels are centered in the largest open area of each state's largest
-// land shape. Small Northeast states keep their outside callouts.
+// Interior anchors follow the reference map in this SVG's coordinates.
+// Small Northeast states keep their outside callouts.
 const LABEL_POS = {
-  AK:{x:122.9,y:490.0,callout:false}, AL:{x:651.4,y:419.3,callout:false}, AR:{x:541.7,y:369.8,callout:false},
-  AZ:{x:197.2,y:373.6,callout:false}, CA:{x:79.9,y:301.0,callout:false}, CO:{x:327.7,y:274.2,callout:false},
-  FL:{x:767.3,y:516.1,callout:false}, GA:{x:719.0,y:418.5,callout:false}, HI:{x:331.6,y:566.6,callout:false},
-  IA:{x:517.6,y:213.0,callout:false}, ID:{x:182.7,y:150.5,callout:false}, IL:{x:591.4,y:251.2,callout:false},
-  IN:{x:646.0,y:261.0,callout:false}, KS:{x:462.9,y:292.1,callout:false}, KY:{x:680.1,y:297.7,callout:false},
-  LA:{x:543.0,y:436.4,callout:false}, ME:{x:877,y:107,callout:false}, MI:{x:662.1,y:186.0,callout:false},
-  MN:{x:503.3,y:104.5,callout:false}, MO:{x:540.9,y:299.3,callout:false}, MS:{x:595.5,y:404.0,callout:false},
-  MT:{x:247.3,y:85.9,callout:false}, NC:{x:794.3,y:332.5,callout:false}, ND:{x:415.0,y:93.0,callout:false},
-  NE:{x:413.7,y:224.3,callout:false}, NM:{x:299.1,y:372.8,callout:false}, NV:{x:131.0,y:224.8,callout:false},
-  NY:{x:818.3,y:153.5,callout:false}, OH:{x:696.7,y:242.0,callout:false}, OK:{x:471.9,y:360.4,callout:false},
-  OR:{x:105.6,y:126.4,callout:false}, PA:{x:795.7,y:208.0,callout:false}, SC:{x:762.3,y:375.6,callout:false},
-  SD:{x:424.5,y:159.1,callout:false}, TN:{x:665.9,y:341.9,callout:false}, TX:{x:441.9,y:460.6,callout:false},
-  UT:{x:217.2,y:261.1,callout:false}, VA:{x:786.6,y:283.1,callout:false}, WA:{x:122.8,y:49.5,callout:false},
-  WI:{x:575.3,y:148.8,callout:false}, WV:{x:735.3,y:278.1,callout:false}, WY:{x:285.8,y:180.4,callout:false},
+  AK:{x:122.9,y:490.0,callout:false}, AL:{x:649.4,y:412.0,callout:false}, AR:{x:542.4,y:372.8,callout:false},
+  AZ:{x:200.0,y:356.9,callout:false}, CA:{x:71.7,y:287.0,callout:false}, CO:{x:314.5,y:270.0,callout:false},
+  FL:{x:758.6,y:492.6,callout:false}, GA:{x:698.2,y:413.1,callout:false}, HI:{x:331.6,y:566.6,callout:false},
+  IA:{x:521.2,y:213.8,callout:false}, ID:{x:191.5,y:151.3,callout:false}, IL:{x:595.4,y:249.9,callout:false},
+  IN:{x:646.2,y:249.9,callout:false}, KS:{x:442.7,y:292.3,callout:false}, KY:{x:674.9,y:299.7,callout:false},
+  LA:{x:544.5,y:440.7,callout:false}, ME:{x:880.5,y:99.4,callout:false}, MI:{x:661.1,y:183.1,callout:false},
+  MN:{x:500.0,y:118.5,callout:false}, MO:{x:542.4,y:295.5,callout:false}, MS:{x:595.4,y:416.3,callout:false},
+  MT:{x:278.4,y:89.8,callout:false}, NC:{x:777.7,y:330.4,callout:false}, ND:{x:413.0,y:92.0,callout:false},
+  NE:{x:419.4,y:221.3,callout:false}, NM:{x:298.6,y:369.6,callout:false}, NV:{x:129.0,y:231.9,callout:false},
+  NY:{x:814.8,y:157.7,callout:false}, OH:{x:701.4,y:237.2,callout:false}, OK:{x:459.7,y:359.0,callout:false},
+  OR:{x:97.2,y:125.9,callout:false}, PA:{x:779.8,y:209.6,callout:false}, SC:{x:753.3,y:367.5,callout:false},
+  SD:{x:414.1,y:160.9,callout:false}, TN:{x:648.4,y:343.1,callout:false}, TX:{x:425.8,y:447.0,callout:false},
+  UT:{x:211.7,y:263.7,callout:false}, VA:{x:783.0,y:285.9,callout:false}, WA:{x:122.6,y:51.7,callout:false},
+  WI:{x:577.3,y:152.4,callout:false}, WV:{x:737.4,y:271.1,callout:false}, WY:{x:298.6,y:179.9,callout:false},
   CT:{x:918,y:228,callout:true}, DC:{x:864,y:327,callout:true}, DE:{x:891,y:284,callout:true},
   MA:{x:927,y:164,callout:true}, MD:{x:883,y:305,callout:true}, NH:{x:800,y:58,callout:true},
   NJ:{x:898,y:260,callout:true}, RI:{x:925,y:199,callout:true}, VT:{x:790,y:82,callout:true},
@@ -80,8 +80,8 @@ const LABEL_POS = {
 // ME-1, NE-1, NE-3, or a district on a state you've toggled districts on for — has no curated
 // spot, so it falls back to a small computed position offset from that state's own label.
 const SPLIT_INSET = {
-  "ME-2": {cx:889, cy:66, r:14, labelX:889, labelY:66},
-  "NE-2": {cx:457, cy:236, r:14, labelX:457, labelY:236},
+  "ME-2": {cx:885, cy:66, r:14, labelX:885, labelY:66},
+  "NE-2": {cx:456, cy:234, r:14, labelX:456, labelY:234},
 };
 function fallbackInsetPos(stateAbbr, districtIndex){
   const base = LABEL_POS[stateAbbr];
@@ -839,6 +839,14 @@ function shade(hex, strength){
 
 // Builds the map SVG. With handlers, it's the live interactive map; with exportColors it's
 // a self-contained picture (all colours and fonts inline) for the PNG download.
+// The state label and its visible district circles should add up to the full EV count.
+function districtInsets(abbr){
+  const stateWinner = assignments[abbr]?.party;
+  return (districtStates[abbr]?.districts || []).filter(d=>!d.allocation && d.winner !== stateWinner);
+}
+function mapLabelVotes(abbr){
+  return evOf(abbr) - districtInsets(abbr).reduce((sum,d)=>sum+d.ev,0);
+}
 function buildMapSvg(handlers, exportColors){
   const X = exportColors;
   const svg = document.createElementNS(SVG_NS,"svg");
@@ -894,7 +902,8 @@ function buildMapSvg(handlers, exportColors){
     text.setAttribute("class","ev-label"+(pos.callout?" callout-label":""));
     labelAttrs(text, pos.callout?22:28);
     if(X) text.setAttribute("text-anchor", pos.callout?"start":"middle");
-    text.textContent = pos.callout ? `${abbr} ${evOf(abbr)}` : evOf(abbr);
+    const labelVotes = mapLabelVotes(abbr);
+    text.textContent = pos.callout ? `${abbr} ${labelVotes}` : labelVotes;
     labelLayer.appendChild(text);
   });
 
@@ -903,12 +912,10 @@ function buildMapSvg(handlers, exportColors){
   // results map uses: no need to call out a district that already matches the color it sits on.
   // ME-2/NE-2 use the reference map's own hand-placed spot; anything else falls back to a small
   // computed position near that state's label, since no curated spot exists for it.
-  Object.entries(districtStates).forEach(([stateAbbr, split])=>{
+  Object.keys(districtStates).forEach(stateAbbr=>{
     if(included[stateAbbr]===false) return;
-    const stateWinner = assignments[stateAbbr] && assignments[stateAbbr].party;
     let fallbackI = 0;
-    split.districts.forEach(d=>{
-      if(d.allocation || d.winner === stateWinner) return;
+    districtInsets(stateAbbr).forEach(d=>{
       const inset = SPLIT_INSET[d.id] || fallbackInsetPos(stateAbbr, fallbackI++);
 
       const circle = document.createElementNS(SVG_NS,"circle");
@@ -1035,7 +1042,7 @@ function renderMapView(c){
   const dbl = document.createElement("div");
   dbl.style.cssText="text-align:center;color:var(--muted-2);font-size:.78rem;margin-top:10px";
   if(electionYear === 2024){
-    dbl.textContent = "Maine and Nebraska award two statewide votes plus one per congressional district. Use Details to edit votes or participation.";
+    dbl.textContent = "When districts split, the state number excludes votes shown in circles. Use Details to edit votes or participation.";
   } else {
     dbl.innerHTML = `Uses modern state outlines. States without recorded votes are shown as outlines. Split and uncounted votes are editable in the chips above. <a href="https://www.archives.gov/electoral-college/${electionYear}" target="_blank" rel="noopener">National Archives results</a>.`;
   }
