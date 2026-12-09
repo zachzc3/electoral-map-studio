@@ -59,7 +59,7 @@ const MAP_VIEWBOX = "0 0 1020 593";
 const LABEL_POS = {
   AK:{x:122.9,y:490.0,callout:false}, AL:{x:649.4,y:412.0,callout:false}, AR:{x:542.4,y:372.8,callout:false},
   AZ:{x:200.0,y:356.9,callout:false}, CA:{x:71.7,y:287.0,callout:false}, CO:{x:314.5,y:270.0,callout:false},
-  FL:{x:758.6,y:492.6,callout:false}, GA:{x:698.2,y:413.1,callout:false}, HI:{x:331.6,y:566.6,callout:false},
+  FL:{x:758.6,y:492.6,callout:false}, GA:{x:724,y:422,callout:false}, HI:{x:331.6,y:566.6,callout:false},
   IA:{x:521.2,y:213.8,callout:false}, ID:{x:191.5,y:151.3,callout:false}, IL:{x:595.4,y:249.9,callout:false},
   IN:{x:646.2,y:249.9,callout:false}, KS:{x:442.7,y:292.3,callout:false}, KY:{x:674.9,y:299.7,callout:false},
   LA:{x:544.5,y:440.7,callout:false}, ME:{x:880.5,y:99.4,callout:false}, MI:{x:661.1,y:183.1,callout:false},
@@ -71,9 +71,7 @@ const LABEL_POS = {
   SD:{x:414.1,y:160.9,callout:false}, TN:{x:648.4,y:343.1,callout:false}, TX:{x:425.8,y:447.0,callout:false},
   UT:{x:211.7,y:263.7,callout:false}, VA:{x:783.0,y:285.9,callout:false}, WA:{x:122.6,y:51.7,callout:false},
   WI:{x:577.3,y:152.4,callout:false}, WV:{x:737.4,y:271.1,callout:false}, WY:{x:298.6,y:179.9,callout:false},
-  CT:{x:918,y:228,callout:true}, DC:{x:864,y:327,callout:true}, DE:{x:891,y:284,callout:true},
-  MA:{x:927,y:164,callout:true}, MD:{x:883,y:305,callout:true}, NH:{x:800,y:58,callout:true},
-  NJ:{x:898,y:260,callout:true}, RI:{x:925,y:199,callout:true}, VT:{x:790,y:82,callout:true},
+  NH:{x:800,y:58,callout:true}, VT:{x:790,y:82,callout:true},
 };
 // Hand-placed inset spot for the one district the reference map actually draws a circle for
 // (real 2024 had exactly one divergent district per state). Any OTHER divergent district —
@@ -83,15 +81,19 @@ const SPLIT_INSET = {
   "ME-2": {cx:885, cy:66, r:14, labelX:885, labelY:66},
   "NE-2": {cx:456, cy:234, r:14, labelX:456, labelY:234},
 };
+const COAST_CALLOUTS = ["MA", "RI", "CT", "NJ", "DE", "MD", "DC"];
+const COAST_CALLOUT_X = 925, COAST_CALLOUT_Y = 166, COAST_CALLOUT_STEP = 29;
 function fallbackInsetPos(stateAbbr, districtIndex){
-  const base = LABEL_POS[stateAbbr];
+  const boxIndex = COAST_CALLOUTS.indexOf(stateAbbr);
+  const base = LABEL_POS[stateAbbr] || (boxIndex >= 0 &&
+    {x: COAST_CALLOUT_X + 40, y: COAST_CALLOUT_Y + boxIndex * COAST_CALLOUT_STEP});
   if(!base) return {cx:0,cy:0,r:10,labelX:0,labelY:4};
   const angle = districtIndex * 2.4; // spread multiple fallback insets apart visually
   const cx = base.x + 26 + Math.cos(angle)*16, cy = base.y - 20 + Math.sin(angle)*16;
   return {cx, cy, r:11, labelX:cx, labelY:cy};
 }
-// One path, drawn once, containing every small-state leader line as its own subpath.
-const LEADER_LINES_D = "m844 62 13 29m-25-5 8 17m49 50 34 3m-41 22 41 12m-57-6 51 33m-72 13 50 22m-58-2 51 26m-55-15 46 33m-79-43 61 61";
+// New Hampshire and Vermont keep their inline labels and leader lines.
+const LEADER_LINES_D = "m844 62 13 29m-25-5 8 17";
 
 /* ============================== STATE ============================== */
 const DEFAULT_PARTIES = [
@@ -847,6 +849,58 @@ function districtInsets(abbr){
 function mapLabelVotes(abbr){
   return evOf(abbr) - districtInsets(abbr).reduce((sum,d)=>sum+d.ev,0);
 }
+function buildCoastCallout(abbr, index, handlers, exportColors){
+  const name = STATES.find(state=>state[1]===abbr)[0];
+  const voteCount = mapLabelVotes(abbr);
+  const assignment = assignments[abbr];
+  const party = partyOf(assignment?.party);
+  const fill = party ? shade(party.color, assignment.strength) : exportColors?.empty || "var(--map-empty)";
+  const rgb = party ? fill.match(/\d+/g).map(Number) : null;
+  const brightness = rgb && (rgb[0]*299 + rgb[1]*587 + rgb[2]*114)/1000;
+  const ink = rgb ? (brightness >= 160 ? "#151922" : "#fff") : exportColors?.ink || "var(--ink)";
+  const group = document.createElementNS(SVG_NS,"g");
+  group.setAttribute("transform",`translate(${COAST_CALLOUT_X} ${COAST_CALLOUT_Y + index * COAST_CALLOUT_STEP})`);
+  group.setAttribute("data-coast-state",abbr);
+  const title = document.createElementNS(SVG_NS,"title");
+  title.textContent = `${name}: ${voteCount} electoral votes`;
+  group.appendChild(title);
+  const rect = document.createElementNS(SVG_NS,"rect");
+  rect.setAttribute("width","67");
+  rect.setAttribute("height","24");
+  rect.setAttribute("rx","2");
+  rect.setAttribute("fill",fill);
+  group.appendChild(rect);
+  for(const [value, x, align] of [[abbr,8,"start"],[voteCount,59,"end"]]){
+    const label = document.createElementNS(SVG_NS,"text");
+    label.setAttribute("x",x);
+    label.setAttribute("y","12");
+    label.setAttribute("fill",ink);
+    label.setAttribute("font-family","Helvetica Neue, Arial, sans-serif");
+    label.setAttribute("font-size","17");
+    label.setAttribute("font-weight","700");
+    label.setAttribute("text-anchor",align);
+    label.setAttribute("dominant-baseline","central");
+    label.setAttribute("pointer-events","none");
+    label.textContent = value;
+    group.appendChild(label);
+  }
+  if(handlers){
+    group.setAttribute("role","button");
+    group.setAttribute("tabindex","0");
+    group.setAttribute("aria-label",title.textContent);
+    group.style.cursor = "pointer";
+    handlers(group,abbr);
+    group.addEventListener("keydown", e=>{
+      if(e.key === "Enter" || e.key === " "){
+        e.preventDefault();
+        group.dispatchEvent(new MouseEvent("click"));
+        document.querySelector(`[data-coast-state="${abbr}"]`)?.focus();
+      }
+    });
+  }
+  return group;
+}
+
 function buildMapSvg(handlers, exportColors){
   const X = exportColors;
   const svg = document.createElementNS(SVG_NS,"svg");
@@ -880,8 +934,7 @@ function buildMapSvg(handlers, exportColors){
     svg.appendChild(path);
   });
 
-  // Leader lines for the small Northeast cluster — one static decorative path, hand-drawn
-  // to connect each of those states to its callout label position below.
+  // New Hampshire and Vermont's labels sit just outside their state shapes.
   const leaderLines = document.createElementNS(SVG_NS,"path");
   leaderLines.setAttribute("d", LEADER_LINES_D);
   leaderLines.setAttribute("class","leader-line");
@@ -942,6 +995,9 @@ function buildMapSvg(handlers, exportColors){
   });
 
   svg.appendChild(labelLayer);
+  COAST_CALLOUTS.forEach((abbr,index)=>{
+    if(included[abbr]!==false && evOf(abbr)) svg.appendChild(buildCoastCallout(abbr,index,handlers,X));
+  });
   return svg;
 }
 
