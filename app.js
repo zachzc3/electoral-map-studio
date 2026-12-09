@@ -110,6 +110,7 @@ let parties = structuredClone(DEFAULT_PARTIES);
 let electionMeta = { ...DEFAULT_ELECTION_META };
 let presidentView = "map";
 let countyState = "AZ";
+let countySelection = null;
 let countyScenarios = {};
 let brushStrength = "safe";
 let brushMode = "cycle"; // "cycle" | "clear" | "details" | a party id (paint that party)
@@ -690,6 +691,9 @@ function renderPresidentCenter(){
     c.appendChild(panel);
     CountySwing.render(panel, {
       states: STATES.filter(([,abbr]) => included[abbr] !== false),
+      year: electionYear,
+      county: countySelection,
+      onCountyChange: id=>{ countySelection = id; },
       parties,
       state: included[countyState] === false ? STATES.find(([,abbr]) => included[abbr] !== false)?.[1] : countyState,
       saved: countyScenarios,

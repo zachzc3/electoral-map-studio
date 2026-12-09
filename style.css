@@ -285,3 +285,22 @@ svg.usmap path, svg.usmap circle, .house-cell, .seat, .tool-btn, .split-chip{tou
 .county-legend div{flex-wrap:wrap;gap:8px}
 .county-legend i{display:inline-block;width:12px;height:12px;border:1px solid var(--line);border-radius:2px}
 .county-neutral{background:var(--map-empty)}
+
+.county-visual{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);align-items:start;gap:14px;margin:12px 0}
+.county-details{min-width:0;background:var(--panel-2);border:1px solid var(--line);border-radius:8px;padding:12px}
+.county-details h4{margin:0 0 8px;font-size:1rem}
+.county-detail-year{font-size:.75rem;color:var(--muted);margin:0 0 4px}
+.county-detail-facts{display:flex;flex-wrap:wrap;gap:10px 20px;margin:8px 0 0}
+.county-detail-facts dt{font-size:.75rem;color:var(--muted)}
+.county-detail-facts dd{font-variant-numeric:tabular-nums;font-weight:700;margin:2px 0 0}
+.county-breakdown{overflow:auto}
+.county-breakdown table{width:100%;border-collapse:collapse;font-size:.78rem;font-variant-numeric:tabular-nums}
+.county-breakdown td,.county-breakdown th{padding:5px 4px;border-top:1px solid var(--line);text-align:right}
+.county-breakdown th:first-child{text-align:left}
+.county-breakdown small{display:block;white-space:nowrap;color:var(--muted)}
+.county-map path[role="button"]{cursor:pointer}
+.county-map path.county-selected,.county-map path[role="button"]:focus-visible{stroke:var(--ink);stroke-width:2.5;outline:none}
+.county-table tr.county-selected{background:var(--panel-2);box-shadow:inset 3px 0 var(--accent)}
+.county-row-button{padding:0;border:0;background:transparent;color:var(--ink);font:inherit;font-weight:700;cursor:pointer;text-align:left}
+.county-row-button:hover{text-decoration:underline}
+@media(max-width:700px){.county-visual{grid-template-columns:1fr}}

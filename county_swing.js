@@ -1,10 +1,10 @@
 const CountySwing = (() => {
   const SOURCE = "https://zachzc3.github.io/politics/data/";
   const WIDTH = 580, HEIGHT = 270;
-  let resultsRequest, mapRequest;
+  let resultsRequest, mapRequest, turnoutRequest;
   const maps = new Map();
-  const loadJson = async file => {
-    const response = await fetch(SOURCE + file);
+  const loadJson = async (file, base = SOURCE) => {
+    const response = await fetch(base + file);
     if (!response.ok) throw new Error(`Could not load ${file}`);
     return response.json();
   };
@@ -23,13 +23,13 @@ const CountySwing = (() => {
   const sum = values => values.reduce((total, value) => total + value, 0);
   const unitsPct = units => percent(units / SHARE_UNITS);
 
-  function roundShares(values) {
+  function roundShares(values, unitsTotal = SHARE_UNITS) {
     const total = sum(values);
-    if (!total) return values.map((_, i) => i === 0 ? SHARE_UNITS : 0);
-    const exact = values.map(value => value * SHARE_UNITS / total);
+    if (!total) return values.map((_, i) => i === 0 ? unitsTotal : 0);
+    const exact = values.map(value => value * unitsTotal / total);
     const units = exact.map(Math.floor);
     const remainderOrder = exact.map((value, i) => [i, value - units[i]]).sort((a,b)=>b[1]-a[1]);
-    for (const [i] of remainderOrder.slice(0, SHARE_UNITS - sum(units))) units[i]++;
+    for (const [i] of remainderOrder.slice(0, unitsTotal - sum(units))) units[i]++;
     return units;
   }
 
@@ -158,14 +158,17 @@ const CountySwing = (() => {
   }
 
   function render(container, options) {
-    const { states, parties, saved, onApply, onStateChange, esc } = options;
+    const { states, parties, saved, onApply, onStateChange, onCountyChange, year, esc } = options;
+    let selectedCounty = options.county;
+    let projectedById = new Map(), votingAge = {};
+    const integer = new Intl.NumberFormat("en-US");
     let current = options.state;
     const partyIds = parties.map(party => party.id);
     let source, rows = [], baseline = [], targets = [], locks = [], paths = [], loadId = 0;
 
     container.innerHTML = `
       <h3>County swing editor</h3>
-      <p class="county-note">Adjust statewide party shares. The other unlocked parties split the change equally, and county turnout stays at 2024 levels.</p>
+      <p class="county-note">Adjust statewide party shares. The other unlocked parties split the change equally, and total votes stay at their ${year} levels.</p>
       <div class="county-controls">
         <label>State <select data-field="state">${states.map(([name, abbr]) => `<option value="${abbr}"${abbr === current ? " selected" : ""}>${esc(name)}</option>`).join("")}</select></label>
         <label>Swing method <select data-field="method"><option value="uniform">Uniform</option><option value="pvi">PVI-weighted</option></select></label>
@@ -179,11 +182,14 @@ const CountySwing = (() => {
         </div>`).join("")}
       </div>
       <div class="county-actions">
-        <button type="button" class="scenario-btn" data-action="reset">Reset to 2024 shares</button>
+        <button type="button" class="scenario-btn" data-action="reset">Reset to ${year} shares</button>
         <button type="button" class="scenario-btn" data-action="apply">Apply to presidential map</button>
       </div>
       <p class="county-status" aria-live="polite">Loading county results...</p>
-      <div class="county-map"></div>
+      <div class="county-visual">
+        <div class="county-map"></div>
+        <section class="county-details" aria-label="Selected county results"></section>
+      </div>
       <div class="county-legend" aria-label="County winning margin legend">
         ${parties.map(party => `<div><strong>${esc(party.name)}</strong>
           ${[[.025,"Under 5 pp"],[.10,"5 to under 15 pp"],[.20,"15+ pp"]].map(([margin,label]) => `
@@ -202,6 +208,7 @@ const CountySwing = (() => {
     const state = field("state"), method = field("method");
     const status = container.querySelector(".county-status");
     const map = container.querySelector(".county-map");
+    const details = container.querySelector(".county-details");
     const table = container.querySelector(".county-table");
     const apply = container.querySelector('[data-action="apply"]');
     const reset = container.querySelector('[data-action="reset"]');
@@ -230,17 +237,58 @@ const CountySwing = (() => {
         slider.setAttribute("aria-valuetext", unitsPct(targets[i] ?? 0));
       });
     };
+    const showDetails = () => {
+      const row = projectedById.get(selectedCounty);
+      if (!row) {
+        details.innerHTML = `<h4>County results</h4><p class="county-note">Select a county on the map or in the table to see its ${year} vote breakdown.</p>`;
+        return;
+      }
+      const population = votingAge[row.id];
+      const actualVotes = roundShares(row.base, row.votes);
+      const projectedVotes = roundShares(row.shares, row.votes);
+      details.innerHTML = `<p class="county-detail-year">${year} presidential election</p>
+        <h4>${esc(row.name)}</h4>
+        <dl class="county-detail-facts">
+          <div><dt>Total votes</dt><dd>${integer.format(row.votes)}</dd></div>
+          <div><dt>Estimated turnout</dt><dd>${population ? percent(row.votes / population) : "Unavailable"}</dd></div>
+        </dl>
+        ${population ? `<p class="county-note">Votes divided by ${integer.format(population)} voting-age citizens. <a href="https://www.census.gov/programs-surveys/decennial-census/about/voting-rights/cvap/2020-2024-CVAP.html">Census ACS estimate</a></p>` : ""}
+        <div class="county-breakdown"><table><thead><tr><th scope="col">Party</th><th scope="col">Actual</th><th scope="col">Scenario</th></tr></thead><tbody>
+          ${parties.map((party,i)=>`<tr><th scope="row"><span class="county-party-color" style="background:${esc(party.color)}"></span>${esc(party.name)}</th>
+            <td><strong>${percent(row.base[i])}</strong><small>${integer.format(actualVotes[i])} votes</small></td>
+            <td><strong>${percent(row.shares[i])}</strong><small>${integer.format(projectedVotes[i])} votes</small></td></tr>`).join("")}
+        </tbody></table></div>`;
+    };
+    const highlightCounty = () => {
+      for (const path of paths) {
+        const selected = path.dataset.county === selectedCounty;
+        path.classList.toggle("county-selected",selected);
+        if (path.hasAttribute("role")) path.setAttribute("aria-pressed",selected);
+      }
+      for (const row of table.querySelectorAll("[data-county-select]")) {
+        const selected = row.dataset.countySelect === selectedCounty;
+        row.classList.toggle("county-selected",selected);
+        row.querySelector("button").setAttribute("aria-pressed",selected);
+      }
+    };
+    const selectCounty = id => {
+      if (!projectedById.has(id)) return;
+      selectedCounty = id;
+      onCountyChange(id);
+      showDetails();
+      highlightCounty();
+    };
     const show = skipNumber => {
       sync(skipNumber);
       if (!rows.length) return;
       const projected = swing(rows, targets, method.value);
-      const byId = new Map(projected.map(row => [row.id, row]));
+      projectedById = new Map(projected.map(row => [row.id, row]));
       const isFlip = row => rank(row.shares).i !== rank(row.base).i;
       const flips = projected.filter(isFlip).length;
       const leader = rank(targets.map(value => value / SHARE_UNITS));
       status.textContent = `Total ${unitsPct(sum(targets))} | ${leader.i < 0 ? "Statewide tie" : `${parties[leader.i].name} +${(100 * leader.margin).toFixed(2)} pp statewide`} | ${flips} areas change leader`;
       for (const countyPath of paths) {
-        const row = byId.get(countyPath.dataset.county);
+        const row = projectedById.get(countyPath.dataset.county);
         const result = row && rank(row.shares);
         const winner = result && parties[result.i];
         countyPath.setAttribute("fill", winner ? marginShade(winner.color,result.margin) : "var(--map-empty)");
@@ -250,17 +298,20 @@ const CountySwing = (() => {
       }
       projected.sort((a,b)=>Number(isFlip(b))-Number(isFlip(a)) || b.votes-a.votes);
       table.innerHTML = `<table><thead><tr><th scope="col">County or district</th>${parties.map(p=>`<th scope="col">${esc(p.abbr)}</th>`).join("")}<th scope="col">Lean</th></tr></thead><tbody>
-        ${projected.map(row=>`<tr${isFlip(row) ? ' class="county-flip"' : ""}><th scope="row">${esc(row.name)}</th>
-        ${row.shares.map((share,i)=>`<td title="2024: ${percent(row.base[i])}">${percent(share)} <small>${signed(share-row.base[i])} pp</small></td>`).join("")}
+        ${projected.map(row=>`<tr data-county-select="${row.id}"${isFlip(row) ? ' class="county-flip"' : ""}><th scope="row"><button type="button" class="county-row-button">${esc(row.name)}</button></th>
+        ${row.shares.map((share,i)=>`<td title="${year}: ${percent(row.base[i])}">${percent(share)} <small>${signed(share-row.base[i])} pp</small></td>`).join("")}
         <td>${row.pvi === null ? "n/a" : `${row.pvi >= 0 ? "D" : "R"}+${(100 * Math.abs(row.pvi)).toFixed(1)}`}</td></tr>`).join("")}
         </tbody></table>`;
+      showDetails();
+      highlightCounty();
     };
     const loadState = async () => {
       const id = ++loadId;
-      rows = []; paths = [];
+      rows = []; paths = []; projectedById = new Map();
       apply.disabled = reset.disabled = true;
       table.innerHTML = "";
       map.textContent = "";
+      showDetails();
       const region = stateData(source, current, partyIds);
       rows = region.rows;
       if (!rows.length) { status.textContent = "No county-level results are available for this selection."; sync(); return; }
@@ -286,6 +337,13 @@ const CountySwing = (() => {
         map.innerHTML = `<svg viewBox="0 0 ${WIDTH} ${HEIGHT}" role="img" aria-label="Projected county winners by margin">
           ${features.filter(feature=>feature.d).map(feature=>`<path data-county="${feature.id}" d="${feature.d}"><title></title></path>`).join("")}</svg>`;
         paths = Array.from(map.querySelectorAll("[data-county]"));
+        for (const path of paths) {
+          const row = projectedById.get(path.dataset.county);
+          if (!row) continue;
+          path.setAttribute("role","button");
+          path.setAttribute("tabindex","0");
+          path.setAttribute("aria-label",row.name);
+        }
         show();
       } catch {
         if (id === loadId && container.isConnected) map.textContent = "Map boundaries could not load. County results are available below.";
@@ -308,11 +366,24 @@ const CountySwing = (() => {
       });
       number.addEventListener("blur", ()=>{
         numberStart = null;
-        show();
+        sync();
       });
       lock.addEventListener("change", ()=>{ locks[i] = lock.checked; sync(); });
     });
-    state.addEventListener("change", ()=>{ current = state.value; onStateChange(current); loadState(); });
+    map.addEventListener("click", e=>selectCounty(e.target.closest("[data-county]")?.dataset.county));
+    map.addEventListener("keydown", e=>{
+      if (e.key !== "Enter" && e.key !== " ") return;
+      e.preventDefault();
+      selectCounty(e.target.closest("[data-county]")?.dataset.county);
+    });
+    table.addEventListener("click",e=>selectCounty(e.target.closest("[data-county-select]")?.dataset.countySelect));
+    state.addEventListener("change", ()=>{
+      current = state.value;
+      selectedCounty = null;
+      onCountyChange(null);
+      onStateChange(current);
+      loadState();
+    });
     method.addEventListener("change", show);
     reset.addEventListener("click", ()=>{ targets = baseline.slice(); locks = partyIds.map(()=>false); show(); });
     apply.addEventListener("click", ()=>{
@@ -327,6 +398,15 @@ const CountySwing = (() => {
     state.disabled = apply.disabled = reset.disabled = true;
     sync();
     if (!resultsRequest) resultsRequest = loadJson("results.json").catch(error=>{ resultsRequest = null; throw error; });
+    if (!turnoutRequest) turnoutRequest = loadJson("county_cvap_2024.json?v=1", "").catch(()=>{
+      turnoutRequest = null;
+      return {};
+    });
+    turnoutRequest.then(data=>{
+      if (!container.isConnected) return;
+      votingAge = data;
+      showDetails();
+    });
     resultsRequest.then(results=>{
       if (!container.isConnected) return;
       source = results;
