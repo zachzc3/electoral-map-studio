@@ -110,6 +110,7 @@ let parties = structuredClone(DEFAULT_PARTIES);
 let electionMeta = { ...DEFAULT_ELECTION_META };
 let presidentView = "map";
 let countyState = "AZ";
+let countyMode = "national";
 let countySelection = null;
 let countyScenarios = {};
 let brushStrength = "safe";
@@ -693,19 +694,24 @@ function renderPresidentCenter(){
       states: STATES.filter(([,abbr]) => included[abbr] !== false),
       year: electionYear,
       county: countySelection,
+      mode: countyMode,
+      onModeChange: mode=>{ countyMode = mode; },
       onCountyChange: id=>{ countySelection = id; },
       parties,
       state: included[countyState] === false ? STATES.find(([,abbr]) => included[abbr] !== false)?.[1] : countyState,
       saved: countyScenarios,
       onStateChange: abbr=>{ countyState = abbr; },
       esc,
-      onApply: (abbr,scenario,winner)=>{
-        countyScenarios[abbr] = scenario;
-        if(!winner) delete assignments[abbr];
-        else assignments[abbr] = {party:winner, strength:assignments[abbr]?.strength || "safe"};
+      onApply: (region,scenario,winners)=>{
+        countyScenarios[region] = scenario;
+        for (const [abbr,winner] of winners) {
+          if(!winner) delete assignments[abbr];
+          else assignments[abbr] = {party:winner, strength:assignments[abbr]?.strength || "safe"};
+        }
         save();
         renderAll();
-        toast(`Applied the county scenario to ${STATES.find(state=>state[1]===abbr)[0]}.`);
+        const name = region === "US" ? "the nationwide map" : STATES.find(state=>state[1]===region)[0];
+        toast(`Applied the county scenario to ${name}.`);
       }
     });
     return;
