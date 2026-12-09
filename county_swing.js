@@ -245,7 +245,7 @@ const CountySwing = (() => {
       <details><summary>How the swing works</summary>
         <p>Uniform shifts each losing party by the same number of percentage points across counties until its statewide target is met, bounded by how much it can lose in each county. Parties gaining support divide that shift according to their statewide gains.</p>
         <p>PVI-weighted scales that shift by <code>1 / (1 + |county lean| / 25 points)</code>. The county lean is based on the Democratic two-party share relative to the national two-party share, weighted 75% for 2024 and 25% for 2020. Areas with no comparable 2020 result get the full shift.</p>
-        <p>Other 2024 votes start under Independent when that party is present. Split electoral districts keep their existing picks when you apply a statewide result. Alaska uses state House districts and Connecticut uses planning regions.
+        <p>Other 2024 votes start under Independent when that party is present. If a district’s picked party has zero modeled votes statewide, its electoral vote goes to the modeled statewide winner. Alaska uses state House districts and Connecticut uses planning regions.
         <a href="https://zachzc3.github.io/politics/">County returns and boundaries</a></p>
       </details>`;
     const field = key => container.querySelector(`[data-field="${key}"]`);
@@ -546,7 +546,8 @@ const CountySwing = (() => {
       }
       const winners = Array.from(byState, ([abbr,stateRows])=>{
         const shares = partyIds.map((_,i)=>weightedShare(stateRows,row=>row.shares[i]));
-        return [abbr, partyIds[rank(shares).i]];
+        const zeroParties = partyIds.filter((_,i)=>shares[i] <= 1e-10);
+        return [abbr, partyIds[rank(shares).i], zeroParties];
       });
       onApply(regionKey(),scenarioSnapshot(),winners);
     });

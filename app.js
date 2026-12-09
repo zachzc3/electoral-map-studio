@@ -212,7 +212,12 @@ function loadElectionYear(year) {
 }
 
 const STORE_KEY = "electoral_studio_v2";
-function snapshot(){ return {parties,assignments,districtStates,evOverrides,included,houseAssign,senateAssign,electionMeta,electionYear,countyScenarios}; }
+function replaceZeroShareDistrictWinners(abbr,winner,zeroParties){
+  for (const district of districtStates[abbr]?.districts || []) {
+    if (zeroParties.includes(district.winner)) district.winner = winner ?? null;
+  }
+}
+function snapshot(){ return {parties,assignments,districtStates,evOverrides,included,houseAssign,senateAssign,electionMeta,electionYear,countyScenarios,countyDistrictVoteVersion:1}; }
 function serial(){ return JSON.stringify(snapshot()); }
 // Applies a saved/shared/undone snapshot. Throws on data that isn't a usable map.
 function applyData(d){
@@ -228,6 +233,14 @@ function applyData(d){
     if(p.popularVotes===undefined) p.popularVotes=null;
   });
   countyScenarios = d.countyScenarios || {};
+  if (!d.countyDistrictVoteVersion) {
+    for (const abbr of Object.keys(districtStates)) {
+      const scenario = countyScenarios[abbr] || countyScenarios.US;
+      const zeroParties = parties.filter(p=>scenario?.shares?.[p.id] === 0).map(p=>p.id);
+      const winner = assignments[abbr]?.party;
+      if (!zeroParties.includes(winner)) replaceZeroShareDistrictWinners(abbr,winner,zeroParties);
+    }
+  }
   electionYear = HISTORICAL_ELECTIONS[d.electionYear] ? Number(d.electionYear) : 2024;
   electionMeta = Object.assign({}, electionYear === 2024 ? DEFAULT_ELECTION_META : {}, d.electionMeta||{});
   if(brushMode!=="cycle" && brushMode!=="clear" && brushMode!=="details" && !partyOf(brushMode)) brushMode="cycle";
@@ -707,9 +720,10 @@ function renderPresidentCenter(){
       esc,
       onApply: (region,scenario,winners)=>{
         countyScenarios[region] = scenario;
-        for (const [abbr,winner] of winners) {
+        for (const [abbr,winner,zeroParties] of winners) {
           if(!winner) delete assignments[abbr];
           else assignments[abbr] = {party:winner, strength:assignments[abbr]?.strength || "safe"};
+          replaceZeroShareDistrictWinners(abbr,winner,zeroParties);
         }
         save();
         renderAll();
