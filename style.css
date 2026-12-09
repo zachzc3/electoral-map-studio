@@ -272,3 +272,12 @@ svg.usmap path, svg.usmap circle, .house-cell, .seat, .tool-btn, .split-chip{tou
 .county-table th:first-child{text-align:left;white-space:normal}
 .county-table thead{position:sticky;top:0;background:var(--panel-2)}
 .county-flip{background:var(--panel-2)}
+
+.county-slider{display:grid;gap:3px;color:var(--muted);font-size:.82rem;font-weight:600;margin:12px 0}
+.county-slider input{width:100%;margin:0;accent-color:var(--accent)}
+.county-slider-scale{display:flex;justify-content:space-between;font-size:.74rem;font-weight:400}
+.county-legend,.county-legend div,.county-legend span{display:flex;align-items:center;gap:6px}
+.county-legend{flex-wrap:wrap;column-gap:20px;margin:8px 0;color:var(--muted);font-size:.75rem}
+.county-legend div{flex-wrap:wrap;gap:8px}
+.county-legend i{display:inline-block;width:12px;height:12px;border:1px solid var(--line);border-radius:2px}
+.county-neutral{background:var(--map-empty)}

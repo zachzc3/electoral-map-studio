@@ -10,6 +10,11 @@ const CountySwing = (() => {
   };
   const clamp = value => Math.max(0, Math.min(1, value));
   const percent = value => `${(100 * value).toFixed(2)}%`;
+  const marginShade = (color, margin) => {
+    if (margin < .05) return `color-mix(in srgb, ${color} 48%, white)`;
+    if (margin < .15) return color;
+    return `color-mix(in srgb, ${color} 72%, #101828)`;
+  };
   const signed = value => `${value >= 0 ? "+" : ""}${(100 * value).toFixed(2)}`;
   const weightedShare = (rows, share) =>
     rows.reduce((total, row) => total + row.votes * share(row), 0) / rows.reduce((total, row) => total + row.votes, 0);
@@ -105,12 +110,24 @@ const CountySwing = (() => {
         <label>Swing method <select data-field="method"><option value="uniform">Uniform</option><option value="pvi">PVI-weighted</option></select></label>
         <label>Target share (%) <input data-field="target" type="number" min="0" max="100" step=".01" inputmode="decimal"></label>
       </div>
+      <label class="county-slider">Adjust vote share
+        <input data-field="slider" type="range" min="0" max="100" step=".01">
+        <span class="county-slider-scale" aria-hidden="true"><span>0%</span><span>50%</span><span>100%</span></span>
+      </label>
       <div class="county-actions">
         <button type="button" class="scenario-btn" data-action="reset">Reset to 2024 share</button>
         <button type="button" class="scenario-btn" data-action="apply">Apply to presidential map</button>
       </div>
       <p class="county-status" aria-live="polite">Loading county results...</p>
       <div class="county-map"></div>
+      <div class="county-legend" aria-label="County winning margin legend">
+        ${[["D", parties.D], ["R", parties.R]].map(([id, side]) => `
+          <div><strong>${esc(side.name)}</strong>
+            ${[[.025,"Under 5 pp"],[.10,"5 to under 15 pp"],[.20,"15+ pp"]].map(([margin,label]) => `
+              <span><i style="background:${esc(marginShade(side.color, margin))}"></i>${label}</span>`).join("")}
+          </div>`).join("")}
+        <span><i class="county-neutral"></i>Tied or no returns</span>
+      </div>
       <div class="county-table"></div>
       <details><summary>How the swing works</summary>
         <p>Uniform applies the same percentage-point shift to every county, with shares bounded at 0% and 100%. The editor adjusts the shift until the vote-weighted result matches your target.</p>
@@ -119,14 +136,15 @@ const CountySwing = (() => {
         <a href="https://zachzc3.github.io/politics/">County returns and boundaries</a></p>
       </details>`;
     const field = key => container.querySelector(`[data-field="${key}"]`);
-    const target = field("target"), state = field("state"), party = field("party"), method = field("method");
+    const target = field("target"), slider = field("slider");
+    const state = field("state"), party = field("party"), method = field("method");
     const status = container.querySelector(".county-status");
     const map = container.querySelector(".county-map");
     const table = container.querySelector(".county-table");
     const apply = container.querySelector('[data-action="apply"]');
     const reset = container.querySelector('[data-action="reset"]');
     party.value = options.party;
-    let source, rows = [], baseline = 0, features = [], loadId = 0, activeTarget = null;
+    let source, rows = [], baseline = 0, paths = [], loadId = 0, activeTarget = null;
     const asParty = share => party.value === "D" ? share : 1 - share;
     const show = () => {
       const value = target.valueAsNumber;
@@ -136,6 +154,8 @@ const CountySwing = (() => {
         if (rows.length) status.textContent = "Enter a target share from 0 to 100.";
         return;
       }
+      slider.value = value;
+      slider.setAttribute("aria-valuetext", `${parties[party.value].name} ${percent(value / 100)}`);
       activeTarget = asParty(value / 100);
       const projected = swing(rows, activeTarget, method.value);
       const byId = new Map(projected.map(row => [row.id, row]));
@@ -143,15 +163,14 @@ const CountySwing = (() => {
       const flips = projected.filter(isFlip).length;
       apply.disabled = false;
       status.textContent = `2024 ${percent(asParty(baseline))} | Scenario ${percent(asParty(weightedShare(projected, row => row.share)))} | ${flips} areas change leader`;
-      const winner = row => row.share === .5 ? null : parties[row.share > .5 ? "D" : "R"];
-      if (features.length) {
-        map.innerHTML = `<svg viewBox="0 0 ${WIDTH} ${HEIGHT}" role="img" aria-label="Projected county winners">
-          ${features.filter(feature => feature.d).map(feature => {
-            const row = byId.get(feature.id);
-            const fill = row && winner(row)?.color || "var(--map-empty)";
-            return `<path d="${feature.d}" fill="${esc(fill)}"><title>${row ? `${esc(row.name)} | ${percent(asParty(row.share))}` : "No returns"}</title></path>`;
-          }).join("")}
-        </svg>`;
+      for (const countyPath of paths) {
+        const row = byId.get(countyPath.dataset.county);
+        const margin = row ? Math.abs(2 * row.share - 1) : 0;
+        const winner = margin > 1e-10 ? parties[row.share > .5 ? "D" : "R"] : null;
+        countyPath.setAttribute("fill", winner ? marginShade(winner.color, margin) : "var(--map-empty)");
+        countyPath.firstElementChild.textContent = row
+          ? `${row.name} | ${parties[party.value].name} ${percent(asParty(row.share))} | ${winner ? `${winner.name} +${(100 * margin).toFixed(2)} pp` : "Tied"}`
+          : "No returns";
       }
       projected.sort((a, b) => Number(isFlip(b)) - Number(isFlip(a)) || b.votes - a.votes);
       table.innerHTML = `<table><thead><tr><th scope="col">County or district</th><th scope="col">2024</th><th scope="col">Scenario</th><th scope="col">Change</th><th scope="col">Lean</th></tr></thead><tbody>
@@ -163,8 +182,8 @@ const CountySwing = (() => {
     const setShare = share => { target.value = (100 * asParty(share)).toFixed(2); };
     const loadState = async () => {
       const id = ++loadId;
-      rows = []; features = [];
-      target.disabled = true;
+      rows = []; paths = [];
+      target.disabled = slider.disabled = true;
       apply.disabled = true;
       reset.disabled = true;
       table.innerHTML = "";
@@ -175,13 +194,16 @@ const CountySwing = (() => {
       baseline = weightedShare(rows, row => row.base);
       method.value = saved[current]?.method || "uniform";
       setShare(saved[current]?.target ?? baseline);
-      target.disabled = false;
+      target.disabled = slider.disabled = false;
       reset.disabled = false;
       show();
       try {
-        const paths = await mapPaths(region.fips);
+        const features = await mapPaths(region.fips);
         if (id !== loadId || !container.isConnected) return;
-        features = paths;
+        map.innerHTML = `<svg viewBox="0 0 ${WIDTH} ${HEIGHT}" role="img" aria-label="Projected county winners by margin">
+          ${features.filter(feature => feature.d).map(feature => `<path data-county="${feature.id}" d="${feature.d}"><title></title></path>`).join("")}
+        </svg>`;
+        paths = Array.from(map.querySelectorAll("[data-county]"));
         show();
       } catch {
         if (id === loadId && container.isConnected) map.textContent = "Map boundaries could not load. County results are available below.";
@@ -195,11 +217,15 @@ const CountySwing = (() => {
     });
     method.addEventListener("change", show);
     target.addEventListener("input", show);
+    slider.addEventListener("input", () => {
+      target.value = slider.value;
+      show();
+    });
     reset.addEventListener("click", () => { setShare(baseline); show(); });
     apply.addEventListener("click", () => {
       if (activeTarget !== null) onApply(current, activeTarget, method.value);
     });
-    state.disabled = target.disabled = apply.disabled = reset.disabled = true;
+    state.disabled = target.disabled = slider.disabled = apply.disabled = reset.disabled = true;
     if (!resultsRequest) resultsRequest = loadJson("results.json").catch(error => { resultsRequest = null; throw error; });
     resultsRequest.then(results => {
       if (!container.isConnected) return;
