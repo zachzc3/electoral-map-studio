@@ -57,21 +57,20 @@ const MAP_VIEWBOX = "0 0 1020 593";
 // Interior anchors follow the reference map in this SVG's coordinates.
 // Small Northeast states keep their outside callouts.
 const LABEL_POS = {
-  AK:{x:122.9,y:490.0,callout:false}, AL:{x:649.4,y:412.0,callout:false}, AR:{x:542.4,y:372.8,callout:false},
-  AZ:{x:200.0,y:356.9,callout:false}, CA:{x:71.7,y:287.0,callout:false}, CO:{x:314.5,y:270.0,callout:false},
-  FL:{x:758.6,y:492.6,callout:false}, GA:{x:724,y:422,callout:false}, HI:{x:331.6,y:566.6,callout:false},
-  IA:{x:521.2,y:213.8,callout:false}, ID:{x:191.5,y:151.3,callout:false}, IL:{x:595.4,y:249.9,callout:false},
-  IN:{x:646.2,y:249.9,callout:false}, KS:{x:442.7,y:292.3,callout:false}, KY:{x:674.9,y:299.7,callout:false},
-  LA:{x:544.5,y:440.7,callout:false}, ME:{x:880.5,y:99.4,callout:false}, MI:{x:661.1,y:183.1,callout:false},
-  MN:{x:500.0,y:118.5,callout:false}, MO:{x:542.4,y:295.5,callout:false}, MS:{x:595.4,y:416.3,callout:false},
-  MT:{x:278.4,y:89.8,callout:false}, NC:{x:777.7,y:330.4,callout:false}, ND:{x:413.0,y:92.0,callout:false},
-  NE:{x:419.4,y:221.3,callout:false}, NM:{x:298.6,y:369.6,callout:false}, NV:{x:129.0,y:231.9,callout:false},
-  NY:{x:814.8,y:157.7,callout:false}, OH:{x:701.4,y:237.2,callout:false}, OK:{x:459.7,y:359.0,callout:false},
-  OR:{x:97.2,y:125.9,callout:false}, PA:{x:779.8,y:209.6,callout:false}, SC:{x:753.3,y:367.5,callout:false},
-  SD:{x:414.1,y:160.9,callout:false}, TN:{x:648.4,y:343.1,callout:false}, TX:{x:425.8,y:447.0,callout:false},
-  UT:{x:211.7,y:263.7,callout:false}, VA:{x:783.0,y:285.9,callout:false}, WA:{x:122.6,y:51.7,callout:false},
-  WI:{x:577.3,y:152.4,callout:false}, WV:{x:737.4,y:271.1,callout:false}, WY:{x:298.6,y:179.9,callout:false},
-  NH:{x:800,y:58,callout:true}, VT:{x:790,y:82,callout:true},
+  AK:{x:122.9,y:490.0}, AL:{x:649.4,y:412.0}, AR:{x:542.4,y:372.8},
+  AZ:{x:200.0,y:356.9}, CA:{x:71.7,y:287.0}, CO:{x:314.5,y:270.0},
+  FL:{x:758.6,y:492.6}, GA:{x:724,y:422}, HI:{x:302,y:566},
+  IA:{x:521.2,y:213.8}, ID:{x:191.5,y:151.3}, IL:{x:595.4,y:249.9},
+  IN:{x:646.2,y:249.9}, KS:{x:442.7,y:292.3}, KY:{x:674.9,y:299.7},
+  LA:{x:544.5,y:440.7}, ME:{x:880.5,y:99.4}, MI:{x:661.1,y:183.1},
+  MN:{x:500.0,y:118.5}, MO:{x:542.4,y:295.5}, MS:{x:595.4,y:416.3},
+  MT:{x:278.4,y:89.8}, NC:{x:777.7,y:330.4}, ND:{x:413.0,y:92.0},
+  NE:{x:419.4,y:221.3}, NM:{x:298.6,y:369.6}, NV:{x:129.0,y:231.9},
+  NY:{x:814.8,y:157.7}, OH:{x:701.4,y:237.2}, OK:{x:459.7,y:359.0},
+  OR:{x:97.2,y:125.9}, PA:{x:779.8,y:209.6}, SC:{x:753.3,y:367.5},
+  SD:{x:414.1,y:160.9}, TN:{x:648.4,y:343.1}, TX:{x:425.8,y:447.0},
+  UT:{x:211.7,y:263.7}, VA:{x:783.0,y:285.9}, WA:{x:122.6,y:51.7},
+  WI:{x:577.3,y:152.4}, WV:{x:737.4,y:271.1}, WY:{x:298.6,y:179.9},
 };
 // Hand-placed inset spot for the one district the reference map actually draws a circle for
 // (real 2024 had exactly one divergent district per state). Any OTHER divergent district —
@@ -81,8 +80,8 @@ const SPLIT_INSET = {
   "ME-2": {cx:885, cy:66, r:14, labelX:885, labelY:66},
   "NE-2": {cx:456, cy:234, r:14, labelX:456, labelY:234},
 };
-const COAST_CALLOUTS = ["MA", "RI", "CT", "NJ", "DE", "MD", "DC"];
-const COAST_CALLOUT_X = 925, COAST_CALLOUT_Y = 166, COAST_CALLOUT_STEP = 29;
+const COAST_CALLOUTS = ["VT", "NH", "MA", "RI", "CT", "NJ", "DE", "MD", "DC"];
+const COAST_CALLOUT_X = 925, COAST_CALLOUT_Y = 137, COAST_CALLOUT_STEP = 29;
 function fallbackInsetPos(stateAbbr, districtIndex){
   const boxIndex = COAST_CALLOUTS.indexOf(stateAbbr);
   const base = LABEL_POS[stateAbbr] || (boxIndex >= 0 &&
@@ -92,8 +91,6 @@ function fallbackInsetPos(stateAbbr, districtIndex){
   const cx = base.x + 26 + Math.cos(angle)*16, cy = base.y - 20 + Math.sin(angle)*16;
   return {cx, cy, r:11, labelX:cx, labelY:cy};
 }
-// New Hampshire and Vermont keep their inline labels and leader lines.
-const LEADER_LINES_D = "m844 62 13 29m-25-5 8 17";
 
 /* ============================== STATE ============================== */
 const DEFAULT_PARTIES = [
@@ -934,30 +931,27 @@ function buildMapSvg(handlers, exportColors){
     svg.appendChild(path);
   });
 
-  // New Hampshire and Vermont's labels sit just outside their state shapes.
-  const leaderLines = document.createElementNS(SVG_NS,"path");
-  leaderLines.setAttribute("d", LEADER_LINES_D);
-  leaderLines.setAttribute("class","leader-line");
-  leaderLines.setAttribute("fill","none");
-  if(X){ leaderLines.setAttribute("stroke",X.ink); leaderLines.setAttribute("stroke-width","1.6"); leaderLines.setAttribute("stroke-linecap","round"); }
-  svg.appendChild(leaderLines);
-
-  // Electoral-vote labels at hand-placed positions: inline on the shape for normal-sized
-  // states, or as a combined "XX N" callout label for the small Northeast cluster.
+  // Each interior label stacks the state abbreviation above its electoral votes.
   const labelLayer = document.createElementNS(SVG_NS,"g");
   labelLayer.setAttribute("class","map-labels");
   STATES.forEach(s=>{
     const abbr = s[1];
     const pos = LABEL_POS[abbr];
     if(!pos || included[abbr]===false || !evOf(abbr)) return;
-    const text = document.createElementNS(SVG_NS,"text");
-    text.setAttribute("x",pos.x); text.setAttribute("y",pos.y);
-    text.setAttribute("class","ev-label"+(pos.callout?" callout-label":""));
-    labelAttrs(text, pos.callout?22:28);
-    if(X) text.setAttribute("text-anchor", pos.callout?"start":"middle");
-    const labelVotes = mapLabelVotes(abbr);
-    text.textContent = pos.callout ? `${abbr} ${labelVotes}` : labelVotes;
-    labelLayer.appendChild(text);
+    const labels = [
+      { value: abbr, y: pos.y - 11, size: 13, className: "state-abbr" },
+      { value: mapLabelVotes(abbr), y: pos.y + 7, size: 24, className: "state-votes" },
+    ];
+    for(const label of labels){
+      const text = document.createElementNS(SVG_NS,"text");
+      text.setAttribute("x",pos.x);
+      text.setAttribute("y",label.y);
+      text.setAttribute("class",`ev-label ${label.className}`);
+      labelAttrs(text,label.size);
+      if(X) text.setAttribute("text-anchor","middle");
+      text.textContent = label.value;
+      labelLayer.appendChild(text);
+    }
   });
 
   // Congressional-district insets — drawn for ANY district (on ANY state with districts turned
