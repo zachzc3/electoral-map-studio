@@ -319,3 +319,6 @@ svg.usmap path, svg.usmap circle, .house-cell, .seat, .tool-btn, .split-chip{tou
 
 .county-color-controls{align-items:center}
 .county-color-controls p{flex:1 1 15rem;margin:0}
+
+/* iPhones zoom the page when a field under 16px gets focus */
+@media(pointer:coarse){input:not([type=checkbox],[type=radio],[type=range],[type=color],[type=file],[type=button],[type=submit]),select,textarea{font-size:16px!important}}
