@@ -186,7 +186,7 @@ const CountySwing = (() => {
   }
 
   function render(container, options) {
-    const { states, parties, saved, onApply, onStateChange, onCountyChange, onModeChange, onColorChange, year, esc } = options;
+    const { states, parties, saved, onApply, onStateChange, onCountyChange, onModeChange, onColorChange, projectOutcome, year, esc } = options;
     const includedStates = new Set(states.map(([,abbr])=>abbr));
     let national = options.mode !== "state";
     let selectedCounty = options.county;
@@ -221,10 +221,13 @@ const CountySwing = (() => {
         </div>`).join("")}
       </div>
       <div class="county-actions">
-        <button type="button" class="scenario-btn" data-action="reset">Reset to ${year} shares</button>
-        <button type="button" class="scenario-btn" data-action="apply">Apply to presidential map</button>
+        <button type="button" class="btn-primary" data-action="apply">Apply to presidential map</button>
+        <button type="button" class="btn-secondary" data-action="reset">Reset to ${year} shares</button>
       </div>
-      <p class="county-status" aria-live="polite">Loading county results...</p>
+      <div class="county-status-row">
+        <p class="county-status" aria-live="polite">Loading county results...</p>
+        <div class="county-ev-preview" data-ev-preview aria-live="polite"></div>
+      </div>
       <div class="county-controls county-color-controls">
         <label>Map colors <select data-field="colors">
           <option value="scenario">Scenario margin</option>
@@ -268,6 +271,7 @@ const CountySwing = (() => {
       }
     };
     const status = container.querySelector(".county-status");
+    const evPreview = container.querySelector("[data-ev-preview]");
     const map = container.querySelector(".county-map");
     const details = container.querySelector(".county-details");
     const table = container.querySelector(".county-table");
@@ -409,6 +413,21 @@ const CountySwing = (() => {
       highlightCounty();
     };
 
+    const computeStateWinners = () => {
+      const byState = new Map();
+      for (const row of projectedById.values()) {
+        const stateRows = byState.get(row.state) || [];
+        stateRows.push(row);
+        byState.set(row.state, stateRows);
+      }
+      return Array.from(byState, ([abbr, stateRows]) => {
+        const shares = partyIds.map((_, i) => weightedShare(stateRows, row => row.shares[i]));
+        const zeroParties = partyIds.filter((_, i) => shares[i] <= 1e-10);
+        const res = rank(shares);
+        return [abbr, partyIds[res.i], zeroParties, res.margin];
+      });
+    };
+
     const show = skipNumber => {
       sync(skipNumber);
       if (!rows.length) return;
@@ -422,6 +441,10 @@ const CountySwing = (() => {
       const flips = projected.filter(row=>row.flipped).length;
       const leader = rank(targets.map(value => value / SHARE_UNITS));
       status.textContent = `Total ${unitsPct(sum(targets))} | ${leader.i < 0 ? `Tie ${scopeName()}` : `${parties[leader.i].name} +${(100 * leader.margin).toFixed(2)} pp ${scopeName()}`} | ${flips} areas change leader`;
+      if (projectOutcome && evPreview) {
+        const winners = computeStateWinners();
+        evPreview.innerHTML = projectOutcome(regionKey(), winners) || "";
+      }
       paintMap();
       orderedRows = projected.sort((a,b)=>Number(b.flipped)-Number(a.flipped) || b.votes-a.votes);
       renderTable();
@@ -538,18 +561,7 @@ const CountySwing = (() => {
     });
     reset.addEventListener("click", ()=>{ targets = baseline.slice(); locks = partyIds.map(()=>false); show(); });
     apply.addEventListener("click", ()=>{
-      const byState = new Map();
-      for (const row of projectedById.values()) {
-        const stateRows = byState.get(row.state) || [];
-        stateRows.push(row);
-        byState.set(row.state, stateRows);
-      }
-      const winners = Array.from(byState, ([abbr,stateRows])=>{
-        const shares = partyIds.map((_,i)=>weightedShare(stateRows,row=>row.shares[i]));
-        const zeroParties = partyIds.filter((_,i)=>shares[i] <= 1e-10);
-        return [abbr, partyIds[rank(shares).i], zeroParties];
-      });
-      onApply(regionKey(),scenarioSnapshot(),winners);
+      onApply(regionKey(), scenarioSnapshot(), computeStateWinners());
     });
 
     state.disabled = apply.disabled = reset.disabled = search.disabled = true;

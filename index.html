@@ -1,4 +1,4 @@
-<!-- Bump the ?v=20261209 query string on style.css/state_paths.js/app.js below whenever their content changes -->
+<!-- Bump the ?v=20261229 query string on style.css/state_paths.js/app.js below whenever their content changes -->
 <!-- (GitHub Pages serves static assets with a 10-minute cache, so without this, visitors and you can both get a stale copy right after a deploy) -->
 <!doctype html>
 <html lang="en">
@@ -8,7 +8,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="A fully customizable electoral map builder: editable historical presidential results since 1804, editable parties, electoral votes, states, House, and Senate, with 12th Amendment contingent-election simulators.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500;600&display=swap">
-<link rel="stylesheet" href="style.css?v=counties7">
+<link rel="stylesheet" href="style.css?v=20261229">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23c4262e'/><text x='16' y='22.5' font-family='Arial,sans-serif' font-size='18' font-weight='800' text-anchor='middle' fill='%23fff'>Em</text></svg>">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Electoral Map Studio">
@@ -24,41 +24,46 @@
 <body>
 
 <header>
-  <a href="https://zachzc3.github.io/" style="display:inline-flex;align-items:center;min-height:36px;padding:4px 8px;font-size:13px;line-height:1;color:inherit;opacity:.8;text-decoration:none;white-space:nowrap">← All projects</a>
-<h1>Electoral Map Studio</h1>
-  <span class="tag" id="electionTag">Real 2024 result loaded &middot; fully editable</span>
-  <div class="tabs" id="tabs">
-    <button class="tab-btn active" data-tab="president">President</button>
-    <button class="tab-btn" data-tab="house">House</button>
-    <button class="tab-btn" data-tab="senate">Senate</button>
+  <div class="header-brand">
+    <a href="https://zachzc3.github.io/" class="back-link"><span aria-hidden="true">←</span> <span class="back-text">All projects</span></a>
+    <h1>Electoral Map Studio</h1>
+    <span class="tag" id="electionTag">Real 2024 result loaded &middot; fully editable</span>
   </div>
-  <div class="actions" id="actions">
-    <button class="act-btn" id="undoBtn" title="Undo (Ctrl+Z)" disabled>Undo</button>
-    <button class="act-btn" id="redoBtn" title="Redo (Ctrl+Y)" disabled>Redo</button>
-    <button class="act-btn" id="shareBtn" title="Copy a link to this exact map">Share link</button>
-    <button class="act-btn" id="pngBtn" title="Download the map as a PNG image">Save image</button>
-  </div>
-  <div class="theme-toggle" id="themeToggle">
-    <button class="tab-btn" data-theme-choice="dark">Dark</button>
-    <button class="tab-btn" data-theme-choice="light">Light</button>
+  <div class="header-controls">
+    <button class="act-btn mobile-menu-btn" id="mobileMenuBtn" type="button" aria-expanded="false" aria-controls="sideLeft" title="Saved maps, parties, and candidate details">☰ Setup</button>
+    <div class="tabs" id="tabs">
+      <button class="tab-btn active" data-tab="president">President</button>
+      <button class="tab-btn" data-tab="house">House</button>
+      <button class="tab-btn" data-tab="senate">Senate</button>
+    </div>
+    <div class="actions" id="actions">
+      <button class="act-btn" id="undoBtn" title="Undo (Ctrl+Z)" disabled>Undo</button>
+      <button class="act-btn" id="redoBtn" title="Redo (Ctrl+Y)" disabled>Redo</button>
+      <button class="act-btn" id="shareBtn" title="Copy a link to this exact map">Share<span class="hide-sm"> link</span></button>
+      <button class="act-btn" id="pngBtn" title="Download the map as a PNG image">Save<span class="hide-sm"> image</span></button>
+    </div>
+    <button class="act-btn theme-btn" id="themeToggle" type="button" title="Toggle dark or light theme" aria-label="Toggle color theme">☀ Light</button>
   </div>
 </header>
 
+<div class="drawer-backdrop" id="drawerBackdrop" hidden></div>
+
 <main>
-  <div class="side left" id="sideLeft"></div>
+  <aside class="side left" id="sideLeft" aria-label="Map setup and parties"></aside>
   <div class="center" id="center"></div>
-  <div class="side right" id="sideRight"></div>
+  <aside class="side right" id="sideRight" aria-label="State details and list"></aside>
 </main>
 <div class="footer-note">
   Choose a presidential election from 1804 to 2024 and edit the result. House and Senate simulations are available in 2024 mode.
   Your edits stay in this browser only (localStorage), per device.
 </div>
 
+<div class="map-tooltip" id="mapTooltip" role="tooltip" hidden></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script src="state_paths.js?v=20261209"></script>
-<script src="historical_elections.js?v=1"></script>
-<script src="county_swing.js?v=7"></script>
-<script src="app.js?v=counties7"></script>
+<script src="historical_elections.js?v=2"></script>
+<script src="county_swing.js?v=8"></script>
+<script src="app.js?v=20261229"></script>
 </body>
 </html>

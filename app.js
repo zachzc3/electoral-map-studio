@@ -35,6 +35,30 @@ const STATES = [
  ["Wisconsin","WI",10,8,"R",[1,1,0]],["Wyoming","WY",3,1,"R",[0,2,0]],
  ["District of Columbia","DC",3,0,"D",[0,0,0]]
 ];
+// Certified 2024 presidential margins (D minus R percentage points of total vote),
+// computed from certified 2024 state returns via zachzc3/politics/data/results.json.
+const REAL_MARGINS_2024 = {
+  AK:-13.14, AL:-30.47, AR:-30.64, AZ:-5.53, CA:20.13, CO:10.98, CT:14.50, DC:83.81,
+  DE:14.70, FL:-13.10, GA:-2.19, HI:22.86, IA:-13.21, ID:-36.00, IL:10.90, IN:-18.96,
+  KS:-16.12, KY:-30.53, LA:-22.01, MA:24.91, MD:28.54, ME:6.85, MI:-1.41, MN:4.24,
+  MO:-18.41, MS:-22.89, MT:-19.93, NC:-3.21, ND:-36.45, NE:-20.46, NH:2.76, NJ:5.91,
+  NM:6.00, NV:-3.10, NY:12.41, OH:-11.21, OK:-34.26, OR:14.31, PA:-1.71, RI:13.79,
+  SC:-17.87, SD:-29.19, TN:-29.72, TX:-13.68, UT:-21.58, VA:5.77, VT:31.21, WA:18.22,
+  WI:-0.86, WV:-41.86, WY:-45.41
+};
+function marginToStrength(absMargin){
+  if(absMargin >= 15) return "safe";
+  if(absMargin >= 5) return "likely";
+  if(absMargin >= 1) return "lean";
+  return "tilt";
+}
+function formatMargin2024(abbr){
+  const m = REAL_MARGINS_2024[abbr];
+  if(m == null) return null;
+  const party = m >= 0 ? "D" : "R";
+  return `${party} +${Math.abs(m).toFixed(1)}%`;
+}
+
 // Maine/Nebraska really do this: 2 at-large EV tied to the statewide winner, plus 1 EV per
 // congressional district that can split off. This is also the seed data for "Reset to Real
 // 2024 Result" — any OTHER state's district split is a user toggle, see districtStates below.
@@ -62,7 +86,7 @@ const LABEL_POS = {
   FL:{x:758.6,y:492.6}, GA:{x:724,y:422}, HI:{x:302,y:566},
   IA:{x:521.2,y:213.8}, ID:{x:191.5,y:151.3}, IL:{x:595.4,y:249.9},
   IN:{x:646.2,y:249.9}, KS:{x:442.7,y:292.3}, KY:{x:674.9,y:299.7},
-  LA:{x:544.5,y:440.7}, ME:{x:880.5,y:99.4}, MI:{x:661.1,y:183.1},
+  LA:{x:544.5,y:440.7}, ME:{x:878.5,y:104.5}, MI:{x:661.1,y:183.1},
   MN:{x:500.0,y:118.5}, MO:{x:542.4,y:295.5}, MS:{x:595.4,y:416.3},
   MT:{x:278.4,y:89.8}, NC:{x:777.7,y:330.4}, ND:{x:413.0,y:92.0},
   NE:{x:419.4,y:221.3}, NM:{x:298.6,y:369.6}, NV:{x:129.0,y:231.9},
@@ -77,7 +101,7 @@ const LABEL_POS = {
 // ME-1, NE-1, NE-3, or a district on a state you've toggled districts on for — has no curated
 // spot, so it falls back to a small computed position offset from that state's own label.
 const SPLIT_INSET = {
-  "ME-2": {cx:885, cy:66, r:14, labelX:885, labelY:66},
+  "ME-2": {cx:887, cy:60, r:13, labelX:887, labelY:60},
   "NE-2": {cx:456, cy:234, r:14, labelX:456, labelY:234},
 };
 const COAST_CALLOUTS = ["VT", "NH", "MA", "RI", "CT", "NJ", "DE", "MD", "DC"];
@@ -121,6 +145,10 @@ let districtStates = {}; // abbr -> {atLargeEv, districts:[{id, ev, winner}]} �
 let evOverrides = {};
 let included = {};
 let selectedState = null;
+let candidateDetailsOpen = false;
+let stateFilterQuery = "";
+let showAllNotSafe = false;
+let initialized = false;
 let houseAssign = {};
 let senateAssign = {};
 
@@ -143,7 +171,8 @@ function initDefaults(){
   senateAssign = {};
   STATES.forEach(s=>{
     const abbr=s[1], winner=s[4];
-    assignments[abbr] = {party:winner, strength:"safe"};
+    const absM = Math.abs(REAL_MARGINS_2024[abbr] ?? 20);
+    assignments[abbr] = {party:winner, strength:marginToStrength(absM)};
     included[abbr] = true;
     if(abbr!=="DC") houseAssign[abbr] = REAL_HOUSE[abbr] || winner;
   });
@@ -182,8 +211,8 @@ function loadElectionYear(year) {
   if (year === 2024) return;
   electionYear = year;
   const [candidates, states] = HISTORICAL_ELECTIONS[year];
-  parties = candidates.map(([nominee, name, color], i) => ({
-    id: `historical-${i}`, name, color, nominee, runningMate: "", homeState: "", popularVotes: null,
+  parties = candidates.map(([nominee, name, color, popularVotes], i) => ({
+    id: `historical-${i}`, name, color, nominee, runningMate: "", homeState: "", popularVotes: popularVotes ?? null,
     abbr: nominee.split(" ").at(-1).slice(0, 3).toUpperCase()
   }));
   electionMeta = {title: `${year} United States presidential election`};
@@ -320,7 +349,7 @@ function toast(msg, action){
   toastTimer = setTimeout(()=>t.classList.remove("show"), action?7000:3500);
 }
 
-/* ============================== TABS ============================== */
+/* ============================== TABS & MOBILE DRAWER ============================== */
 let activeTab = "president";
 function setTab(tab){
   activeTab = tab;
@@ -329,8 +358,36 @@ function setTab(tab){
 }
 document.getElementById("tabs").addEventListener("click", e=>{
   const b = e.target.closest(".tab-btn"); if(!b) return;
+  if(b.classList.contains("is-disabled")){
+    toast("House and Senate simulators are available in 2024 mode.", {
+      label: "Switch to 2024",
+      fn: ()=>{ loadElectionYear(2024); save(); setTab(b.dataset.tab); }
+    });
+    return;
+  }
   setTab(b.dataset.tab);
 });
+
+function setDrawerOpen(open){
+  const side = document.getElementById("sideLeft");
+  const backdrop = document.getElementById("drawerBackdrop");
+  const btn = document.getElementById("mobileMenuBtn");
+  if(!side || !backdrop || !btn) return;
+  side.classList.toggle("drawer-open", open);
+  backdrop.hidden = !open;
+  btn.setAttribute("aria-expanded", String(open));
+}
+document.getElementById("mobileMenuBtn")?.addEventListener("click", ()=>{
+  const isOpen = document.getElementById("sideLeft").classList.contains("drawer-open");
+  setDrawerOpen(!isOpen);
+});
+document.getElementById("drawerBackdrop")?.addEventListener("click", ()=>setDrawerOpen(false));
+function appendDrawerHeader(wrap, title){
+  const row = el("div","drawer-close-row");
+  row.innerHTML = `<strong>${esc(title)}</strong><button type="button" class="close-x" aria-label="Close menu">&times;</button>`;
+  row.querySelector("button").addEventListener("click", ()=>setDrawerOpen(false));
+  wrap.appendChild(row);
+}
 
 /* ============================== PARTY MANAGER ============================== */
 function renderPartyManager(){
@@ -526,17 +583,30 @@ async function downloadPng(){
 // Optional per-party/global fields that only matter for the Wikipedia-style Summary view —
 // left blank they simply don't appear there, and the map/tallies work fine without them.
 function renderCandidateDetails(){
-  const el = document.createElement("div"); el.className="card";
-  el.innerHTML = `<h3>Candidate Details <span style="text-transform:none;font-weight:500">(for Summary view)</span></h3>`;
+  const card = document.createElement("details");
+  card.className = "card candidate-details-card";
+  card.id = "candidateDetailsCard";
+  if(candidateDetailsOpen) card.open = true;
+  card.addEventListener("toggle", ()=>{ candidateDetailsOpen = card.open; });
+
+  const sum = document.createElement("summary");
+  sum.innerHTML = `<span>Candidate Details <span class="summary-sub">(Summary view)</span></span><span class="chevron" aria-hidden="true">▸</span>`;
+  card.appendChild(sum);
+
+  const body = document.createElement("div");
+  body.className = "details-body";
+  let fieldIdx = 0;
 
   const mkField = (labelText, value, onChange, type)=>{
     const wrap = document.createElement("div");
-    const lab = document.createElement("div"); lab.className="field-label"; lab.style.margin="8px 0 4px"; lab.textContent=labelText;
+    const fid = `cd-field-${fieldIdx++}`;
+    const lab = document.createElement("label");
+    lab.className="field-label"; lab.style.margin="8px 0 4px"; lab.htmlFor=fid; lab.textContent=labelText;
     const inp = document.createElement("input");
-    inp.className="ev-input"; inp.type=type||"text"; inp.value = value==null?"":value;
+    inp.id=fid; inp.className="ev-input"; inp.type=type||"text"; inp.value = value==null?"":value;
     inp.addEventListener("change", e=>{ onChange(type==="number" ? (e.target.value===""?null:+e.target.value) : e.target.value); save(); renderAll(); });
     wrap.appendChild(lab); wrap.appendChild(inp);
-    el.appendChild(wrap);
+    body.appendChild(wrap);
   };
 
   mkField("Election title", electionMeta.title, v=>electionMeta.title=v);
@@ -546,8 +616,8 @@ function renderCandidateDetails(){
   parties.forEach(p=>{
     const hd = document.createElement("div");
     hd.style.cssText = "margin-top:14px;font-weight:700;font-size:.85rem;display:flex;align-items:center;gap:6px";
-    hd.innerHTML = `<span class="dot" style="background:${p.color}"></span>${escapeAttr(p.name)}`;
-    el.appendChild(hd);
+    hd.innerHTML = `<span class="dot" style="background:${p.color}"></span>${esc(p.name)}`;
+    body.appendChild(hd);
     mkField("Nominee", p.nominee, v=>p.nominee=v);
     mkField("Running mate", p.runningMate, v=>p.runningMate=v);
     mkField("Home state", p.homeState, v=>p.homeState=v);
@@ -556,7 +626,7 @@ function renderCandidateDetails(){
 
   mkField("Prior winner's name", electionMeta.priorNominee, v=>electionMeta.priorNominee=v);
   const priorLabel = document.createElement("div"); priorLabel.className="field-label"; priorLabel.style.margin="8px 0 4px"; priorLabel.textContent="Prior winner's party";
-  el.appendChild(priorLabel);
+  body.appendChild(priorLabel);
   const priorGrid = document.createElement("div"); priorGrid.className="assign-grid";
   parties.forEach(p=>{
     const b = document.createElement("button");
@@ -567,9 +637,9 @@ function renderCandidateDetails(){
     b.addEventListener("click", ()=>{ electionMeta.priorParty=p.id; save(); renderAll(); });
     priorGrid.appendChild(b);
   });
-  el.appendChild(priorGrid);
-
-  return el;
+  body.appendChild(priorGrid);
+  card.appendChild(body);
+  return card;
 }
 
 /* ============================== TALLY ============================== */
@@ -609,16 +679,17 @@ function computeTally(mode){
   return {totals, grandTotal};
 }
 
-function renderTally(mode){
+function renderTallyBar(mode, extraRight){
   const {totals, grandTotal} = computeTally(mode);
-  const wrap = document.createElement("div"); wrap.className="card";
+  const wrap = document.createElement("div"); wrap.className="card scoreboard";
+  const top = document.createElement("div"); top.className="scoreboard-top";
   const labelWrap = document.createElement("div"); labelWrap.className="tally-labels";
   const bar = document.createElement("div"); bar.className="tally-bar";
   parties.forEach(p=>{
     const v = totals[p.id]||0;
     if(v<=0) return;
     const lab = document.createElement("div");
-    lab.innerHTML = `<b class="mono" style="color:${p.color}">${v}</b> <span style="color:var(--muted)">${escapeAttr(p.name)}</span>`;
+    lab.innerHTML = `<b class="mono" style="color:${p.color}">${v}</b> <span style="color:var(--muted)">${esc(p.name)}</span>`;
     labelWrap.appendChild(lab);
     const seg = document.createElement("div");
     seg.className="tally-seg mono"; seg.style.background=p.color;
@@ -626,12 +697,12 @@ function renderTally(mode){
     seg.textContent = v;
     bar.appendChild(seg);
   });
-  wrap.appendChild(labelWrap); wrap.appendChild(bar);
-  const cap = document.createElement("div"); cap.className="tally-caption";
+  top.appendChild(labelWrap);
+  if(extraRight) top.appendChild(extraRight);
+  wrap.appendChild(top);
+  wrap.appendChild(bar);
   const majority = Math.floor(grandTotal/2)+1;
-  cap.textContent = `${majority} to win of ${grandTotal} total`;
-  wrap.appendChild(cap);
-  return wrap;
+  return {wrap, majority, grandTotal};
 }
 
 /* ============================== PRESIDENT TAB (real SVG map) ============================== */
@@ -639,6 +710,7 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 
 function renderPresidentLeft(){
   const wrap = document.getElementById("sideLeft"); wrap.innerHTML="";
+  appendDrawerHeader(wrap, "Map Setup");
   wrap.appendChild(renderScenarios());
   wrap.appendChild(renderPartyManager());
   wrap.appendChild(renderCandidateDetails());
@@ -646,7 +718,10 @@ function renderPresidentLeft(){
   reset.className="reset-btn"; reset.textContent=`Reset to Real ${electionYear} Result`;
   reset.addEventListener("click", ()=>{
     if(electionYear === 2024){
-      STATES.forEach(([name, abbr, ev, seats, winner])=>{ assignments[abbr] = {party:winner, strength:"safe"}; });
+      STATES.forEach(([name, abbr, ev, seats, winner])=>{
+        const absM = Math.abs(REAL_MARGINS_2024[abbr] ?? 20);
+        assignments[abbr] = {party:winner, strength:marginToStrength(absM)};
+      });
       districtStates = cloneDefaultDistricts();
     } else {
       loadElectionYear(electionYear);
@@ -656,43 +731,89 @@ function renderPresidentLeft(){
   wrap.appendChild(reset);
 }
 
-function applyStateVisual(el, abbr){
+function applyStateVisual(node, abbr){
   const inc = included[abbr] !== false;
-  el.classList.toggle("excluded", !inc);
-  el.classList.toggle("selected", selectedState===abbr);
+  node.classList.toggle("excluded", !inc);
+  node.classList.toggle("selected", selectedState===abbr);
   const a = assignments[abbr];
   if(inc && a){
     const p = partyOf(a.party);
-    if(p){ el.style.fill = p.color; el.dataset.strength = a.strength; }
-  } else {
-    el.style.fill = "";
-    delete el.dataset.strength;
+    if(p){
+      node.style.setProperty("--state-color", p.color);
+      node.dataset.strength = a.strength || "safe";
+      return;
+    }
   }
+  node.style.removeProperty("--state-color");
+  delete node.dataset.strength;
+}
+
+function projectCountyOutcome(region, winners){
+  const simAssign = {};
+  for(const k of Object.keys(assignments)) simAssign[k] = assignments[k];
+  const simDistricts = {};
+  for(const k of Object.keys(districtStates)){
+    simDistricts[k] = {atLargeEv: districtStates[k].atLargeEv, districts: districtStates[k].districts.map(d=>({...d}))};
+  }
+  for(const [abbr, winner, zeroParties] of winners){
+    if(!winner) delete simAssign[abbr];
+    else simAssign[abbr] = {party:winner, strength:simAssign[abbr]?.strength || "safe"};
+    if(simDistricts[abbr]){
+      for(const d of simDistricts[abbr].districts){
+        if(zeroParties.includes(d.winner)) d.winner = winner ?? null;
+      }
+    }
+  }
+  if(region !== "US"){
+    const entry = winners[0];
+    if(!entry) return "";
+    const [abbr, winner, , margin] = entry;
+    const p = partyOf(winner);
+    const st = STATES.find(x=>x[1]===abbr);
+    const cur = assignments[abbr]?.party;
+    const flipped = winner && cur && winner !== cur;
+    if(!p) return `<span class="muted">Projected ${esc(st?.[0]||abbr)}: Tie</span>`;
+    return `<span class="ev-pill"><span class="dot" style="background:${esc(p.color)}"></span>${flipped?"Flips to ":""}${esc(p.name)} (+${(margin*100).toFixed(1)} pp, ${evOf(abbr)} EV)</span>`;
+  }
+  const totals = {};
+  parties.forEach(p=>totals[p.id]=0);
+  STATES.forEach(s=>{
+    const abbr = s[1];
+    if(included[abbr]===false) return;
+    const split = simDistricts[abbr];
+    const a = simAssign[abbr];
+    const ev = evOf(abbr);
+    if(a && totals[a.party]!=null) totals[a.party] += split ? split.atLargeEv : ev;
+    if(split) split.districts.forEach(d=>{ if(totals[d.winner]!=null) totals[d.winner] += d.ev; });
+  });
+  const ranked = parties.slice().filter(p=>(totals[p.id]||0)>0).sort((a,b)=>(totals[b.id]||0)-(totals[a.id]||0));
+  if(!ranked.length) return "";
+  return `<span class="muted" style="font-weight:600">Projected EVs:</span> ` + ranked.map(p=>
+    `<span class="ev-pill"><span class="dot" style="background:${esc(p.color)}"></span><span class="mono" style="color:${esc(p.color)}">${totals[p.id]}</span> ${esc(p.abbr)}</span>`
+  ).join("");
 }
 
 function renderPresidentCenter(){
   const c = document.getElementById("center"); c.innerHTML="";
   const yearControl = document.createElement("label");
   yearControl.className = "election-year";
-  yearControl.innerHTML = `Election year <select>${[2024, ...Object.keys(HISTORICAL_ELECTIONS).map(Number).reverse()]
+  yearControl.innerHTML = `Year <select aria-label="Election year">${[2024, ...Object.keys(HISTORICAL_ELECTIONS).map(Number).reverse()]
     .map(year=>`<option value="${year}"${year === electionYear ? " selected" : ""}>${year}</option>`).join("")}</select>`;
   yearControl.querySelector("select").addEventListener("change", e=>{
     loadElectionYear(Number(e.target.value));
     save(); renderAll();
-    document.querySelector(".election-year select").focus();
+    document.querySelector(".election-year select")?.focus();
   });
-  c.appendChild(yearControl);
-  c.appendChild(renderTally("president"));
-  c.appendChild(renderPresidentResult());
+  c.appendChild(renderPresidentScoreboard(yearControl));
 
   const toggle = document.createElement("div"); toggle.className="view-toggle";
   if(electionYear !== 2024 && presidentView === "counties") presidentView = "map";
-  const views = [["map","Map"],["summary","Summary"],["evedit","Adjust EVs"]];
+  const views = [["map","Map"],["summary","Summary"],["evedit",'<span class="hide-xs">Adjust </span>EVs']];
   if(electionYear === 2024) views.push(["counties","Counties"]);
-  views.forEach(([id,label])=>{
+  views.forEach(([id,labelHtml])=>{
     const b = document.createElement("button");
     b.className="view-toggle-btn"+(presidentView===id?" active":"");
-    b.textContent = label;
+    b.innerHTML = labelHtml;
     b.addEventListener("click", ()=>{ presidentView=id; renderAll(); });
     toggle.appendChild(b);
   });
@@ -711,18 +832,29 @@ function renderPresidentCenter(){
       mode: countyMode,
       colors: countyColors,
       onColorChange: colors=>{ countyColors = colors; },
-      onModeChange: mode=>{ countyMode = mode; },
+      onModeChange: mode=>{
+        countyMode = mode;
+        if(mode === "state" && countyState){ selectedState = countyState; renderPresidentRight(); }
+      },
       onCountyChange: id=>{ countySelection = id; },
       parties,
       state: included[countyState] === false ? STATES.find(([,abbr]) => included[abbr] !== false)?.[1] : countyState,
       saved: countyScenarios,
-      onStateChange: abbr=>{ countyState = abbr; },
+      onStateChange: abbr=>{
+        countyState = abbr;
+        selectedState = abbr;
+        renderPresidentRight();
+      },
+      projectOutcome: projectCountyOutcome,
       esc,
       onApply: (region,scenario,winners)=>{
         countyScenarios[region] = scenario;
-        for (const [abbr,winner,zeroParties] of winners) {
+        for (const [abbr,winner,zeroParties,margin] of winners) {
           if(!winner) delete assignments[abbr];
-          else assignments[abbr] = {party:winner, strength:assignments[abbr]?.strength || "safe"};
+          else assignments[abbr] = {
+            party: winner,
+            strength: margin != null ? marginToStrength(margin * 100) : (assignments[abbr]?.strength || "safe")
+          };
           replaceZeroShareDistrictWinners(abbr,winner,zeroParties);
         }
         save();
@@ -777,10 +909,12 @@ function fewestToDeny(from, totals, need){
 }
 const unitList = picks => picks.map(u=>`${u.label} (${u.ev})`).join(", ");
 
-function renderPresidentResult(){
+function renderPresidentScoreboard(yearControl){
+  const {wrap: card, majority, grandTotal} = renderTallyBar("president", yearControl);
   const o = presidentOutcome();
-  const card = el("div","card result");
+  const meta = el("div","scoreboard-meta");
   const head = el("div","result-head");
+  const cap = el("div","tally-caption", `${majority} to win of ${grandTotal} total`);
   const lines = [];
   const top = o.ranked[0], second = o.ranked[1];
   const t = p => o.totals[p.id]||0;
@@ -809,36 +943,47 @@ function renderPresidentResult(){
       : `<b>No majority</b> <span class="muted">${esc(top.name)} leads with ${t(top)} of ${o.need} needed</span>`;
     const elig = o.ranked.filter(p=>t(p)>0).slice(0,3);
     lines.push(`Goes to a contingent election: the House picks the President from ${esc(elig.map(p=>p.name).join(", "))}; the Senate picks the Vice President from the top two.`);
+    meta.appendChild(head); meta.appendChild(cap); card.appendChild(meta);
+    if(lines.length){ const ul=el("div","result-lines"); ul.innerHTML=lines.map(l=>`<div>${l}</div>`).join(""); card.appendChild(ul); }
     const go = el("button","link-btn","See the House vote →");
     go.addEventListener("click", ()=>setTab("house"));
-    card.appendChild(head);
-    if(lines.length){ const ul=el("div","result-lines"); ul.innerHTML=lines.map(l=>`<div>${l}</div>`).join(""); card.appendChild(ul); }
     card.appendChild(go);
     return withCompetitive(card);
   }
-  card.appendChild(head);
+  meta.appendChild(head); meta.appendChild(cap); card.appendChild(meta);
   if(lines.length){ const ul=el("div","result-lines"); ul.innerHTML=lines.map(l=>`<div>${l}</div>`).join(""); card.appendChild(ul); }
   return withCompetitive(card);
 }
-// Chips for every state not rated Safe, largest first — the map's battleground at a glance.
+// Chips for battleground states (Tilt/Lean) with optional expand for Likely states.
 function withCompetitive(card){
-  const comp = STATES.filter(s=>{
+  const notSafe = STATES.filter(s=>{
     const a = assignments[s[1]];
     return included[s[1]]!==false && a && a.strength && a.strength!=="safe" && partyOf(a.party);
   }).sort((x,y)=>evOf(y[1])-evOf(x[1]));
-  if(comp.length){
-    const row = el("div","comp-row");
-    row.appendChild(el("span","comp-label","Not safe:"));
-    comp.forEach(s=>{
-      const a = assignments[s[1]], p = partyOf(a.party);
-      const chip = el("button","comp-chip");
-      chip.innerHTML = `<span class="dot" style="background:${esc(p.color)}"></span>${s[1]} <span class="mono">${evOf(s[1])}</span> <span class="muted">${STRENGTH_LABEL[a.strength]} ${esc(p.abbr)}</span>`;
-      chip.title = `${s[0]}: ${STRENGTH_LABEL[a.strength]} ${p.name}`;
-      chip.addEventListener("click", ()=>openDetails(s[1]));
-      row.appendChild(chip);
-    });
-    card.appendChild(row);
+  if(!notSafe.length) return card;
+
+  const close = notSafe.filter(s=>assignments[s[1]].strength==="tilt" || assignments[s[1]].strength==="lean");
+  const likely = notSafe.filter(s=>assignments[s[1]].strength==="likely");
+  const shown = showAllNotSafe ? notSafe : (close.length ? close : likely.slice(0, 8));
+  const hiddenCount = notSafe.length - shown.length;
+
+  const row = el("div","comp-row");
+  row.appendChild(el("span","comp-label", close.length && !showAllNotSafe ? "Battlegrounds:" : "Not safe:"));
+  shown.forEach(s=>{
+    const a = assignments[s[1]], p = partyOf(a.party);
+    const chip = el("button","comp-chip");
+    chip.innerHTML = `<span class="dot" style="background:${esc(p.color)}"></span>${s[1]} <span class="mono">${evOf(s[1])}</span> <span class="muted">${STRENGTH_LABEL[a.strength]} ${esc(p.abbr)}</span>`;
+    chip.title = `${s[0]}: ${STRENGTH_LABEL[a.strength]} ${p.name}`;
+    chip.addEventListener("click", ()=>openDetails(s[1]));
+    row.appendChild(chip);
+  });
+  if(hiddenCount > 0 || (showAllNotSafe && close.length && likely.length)){
+    const toggle = el("button","comp-chip");
+    toggle.textContent = showAllNotSafe ? "Battlegrounds only" : `+${hiddenCount} Likely`;
+    toggle.addEventListener("click", ()=>{ showAllNotSafe = !showAllNotSafe; renderPresidentCenter(); });
+    row.appendChild(toggle);
   }
+  card.appendChild(row);
   return card;
 }
 
@@ -853,10 +998,26 @@ function renderToolbar(){
     b.addEventListener("click", ()=>{ brushMode=id; renderPresidentCenter(); });
     tools.appendChild(b);
   };
-  mk("cycle","Cycle",null,"Each tap moves a state to the next party");
-  parties.forEach(p=>mk(p.id, p.abbr, p.color, "Paint "+p.name));
-  mk("clear","Clear",null,"Tap a state to make it unassigned");
-  mk("details","Details",null,"Tap a state to edit it");
+  mk("cycle","Cycle",null,"Each tap moves a state to the next party (Shortcut: C)");
+  parties.forEach((p, idx)=>mk(p.id, p.abbr, p.color, `Paint ${p.name}${idx < 6 ? ` (Shortcut: ${idx+1})` : ""}`));
+  mk("clear","Clear",null,"Tap a state to make it unassigned (Shortcut: X)");
+  mk("details","Details",null,"Tap a state to edit it (Shortcut: D)");
+
+  if(electionYear === 2024){
+    const anyNonSafe = STATES.some(([,abbr])=>included[abbr]!==false && assignments[abbr] && assignments[abbr].strength !== "safe");
+    const spacer = el("span","tool-spacer");
+    tools.appendChild(spacer);
+    const preset = el("button","margin-preset-btn", anyNonSafe ? "Flat Safe colors" : "2024 margins");
+    preset.title = anyNonSafe ? "Set all assigned states to flat Safe shading" : "Shade assigned states by real 2024 margin tiers (Safe/Likely/Lean/Tilt)";
+    preset.addEventListener("click", ()=>{
+      STATES.forEach(([,abbr])=>{
+        if(!assignments[abbr]) return;
+        assignments[abbr].strength = anyNonSafe ? "safe" : marginToStrength(Math.abs(REAL_MARGINS_2024[abbr] ?? 20));
+      });
+      save(); renderAll();
+    });
+    tools.appendChild(preset);
+  }
   card.appendChild(tools);
 
   const srow = el("div","strength-row");
@@ -866,7 +1027,7 @@ function renderToolbar(){
     srow.appendChild(b);
   });
   card.appendChild(srow);
-  card.appendChild(el("div","tool-hint","Tap a state to apply the tool. Shortcuts: right-click clears, double-click or long-press opens details."));
+  card.appendChild(el("div","tool-hint","Tap a state to apply. Shortcuts: C cycle, 1–3 parties, X clear, D details · right-click clears, double-click/long-press opens details."));
   return card;
 }
 
@@ -882,14 +1043,60 @@ function hexToRgb(h){
   if(h.length===3) h = h.split("").map(c=>c+c).join("");
   const n = parseInt(h,16); return [(n>>16)&255,(n>>8)&255,n&255];
 }
-// Same look as the on-screen brightness/saturate filters, baked into a flat colour for export.
-const STRENGTH_TONE = {safe:[1,1], likely:[0.92,1], lean:[0.8,0.8], tilt:[0.65,0.6]};
+// Same look as the on-screen CSS color-mix shading, baked into a flat RGB colour for coast callouts & PNG export.
+const STRENGTH_MIX = {safe:1, likely:0.78, lean:0.58, tilt:0.40};
+function isLightTheme(){ return document.documentElement.getAttribute("data-theme")==="light"; }
 function shade(hex, strength){
-  const [b,sat] = STRENGTH_TONE[strength] || [1,1];
+  const w = STRENGTH_MIX[strength] ?? 1;
   const [r,g,bl] = hexToRgb(hex);
-  const gray = 0.2126*r+0.7152*g+0.0722*bl;
-  const f = c => Math.max(0,Math.min(255,Math.round((gray+(c-gray)*sat)*b)));
-  return `rgb(${f(r)},${f(g)},${f(bl)})`;
+  const [fr,fg,fb] = isLightTheme() ? [255,255,255] : [22,28,38];
+  const mix = (c, f) => Math.max(0, Math.min(255, Math.round(c * w + f * (1 - w))));
+  return `rgb(${mix(r,fr)},${mix(g,fg)},${mix(bl,fb)})`;
+}
+
+/* ---------- hover tooltip (mouse/pen only; never required on touch) ---------- */
+function hideMapTooltip(){
+  const tip = document.getElementById("mapTooltip");
+  if(tip) tip.hidden = true;
+}
+function positionMapTooltip(e){
+  const tip = document.getElementById("mapTooltip");
+  if(!tip || tip.hidden) return;
+  const pad = 14;
+  let x = e.clientX + pad, y = e.clientY + pad;
+  const rect = tip.getBoundingClientRect();
+  if(x + rect.width > window.innerWidth - 8) x = e.clientX - rect.width - pad;
+  if(y + rect.height > window.innerHeight - 8) y = e.clientY - rect.height - pad;
+  tip.style.left = Math.max(8, x) + "px";
+  tip.style.top = Math.max(8, y) + "px";
+}
+function showStateTooltip(e, abbr){
+  if(e.pointerType === "touch") return;
+  const tip = document.getElementById("mapTooltip"); if(!tip) return;
+  const st = STATES.find(x=>x[1]===abbr); if(!st) return;
+  const inc = included[abbr] !== false;
+  const a = assignments[abbr];
+  const p = inc && a ? partyOf(a.party) : null;
+  const marginText = electionYear === 2024 ? formatMargin2024(abbr) : null;
+  const statusHtml = !inc
+    ? "Excluded from election"
+    : p
+      ? `<span class="dot" style="background:${esc(p.color)};margin-right:0"></span>${STRENGTH_LABEL[a.strength||"safe"]} ${esc(p.name)}`
+      : "Unassigned";
+  tip.innerHTML = `<div class="tt-title"><span>${esc(st[0])}</span><span class="mono">${evOf(abbr)} EV</span></div>`
+    + `<div class="tt-sub">${statusHtml}</div>`
+    + (marginText ? `<div class="tt-sub">2024 actual: <b>${esc(marginText)}</b></div>` : "");
+  tip.hidden = false;
+  positionMapTooltip(e);
+}
+function showDistrictTooltip(e, stateAbbr, d){
+  if(e.pointerType === "touch") return;
+  const tip = document.getElementById("mapTooltip"); if(!tip) return;
+  const p = partyOf(d.winner);
+  tip.innerHTML = `<div class="tt-title"><span>${esc(d.id)}</span><span class="mono">${d.ev} EV</span></div>`
+    + `<div class="tt-sub">${p ? `<span class="dot" style="background:${esc(p.color)};margin-right:0"></span>${esc(p.name)}` : "Unassigned"}</div>`;
+  tip.hidden = false;
+  positionMapTooltip(e);
 }
 
 // Builds the map SVG. With handlers, it's the live interactive map; with exportColors it's
@@ -1061,10 +1268,14 @@ function applyToolToDistrict(stateAbbr, d){
   save(); renderAll();
 }
 function wireDistrict(node, stateAbbr, d){
-  node.addEventListener("click", ()=>applyToolToDistrict(stateAbbr, d));
+  node.addEventListener("pointerenter", e=>showDistrictTooltip(e, stateAbbr, d));
+  node.addEventListener("pointermove", positionMapTooltip);
+  node.addEventListener("pointerleave", hideMapTooltip);
+  node.addEventListener("click", ()=>{ hideMapTooltip(); applyToolToDistrict(stateAbbr, d); });
   node.addEventListener("contextmenu", e=>{
     e.preventDefault();
     if(lastPointerType==="touch") return;
+    hideMapTooltip();
     d.winner=(assignments[stateAbbr]&&assignments[stateAbbr].party)||parties[0].id; save(); renderAll();
   });
 }
@@ -1075,8 +1286,12 @@ let lastPointerType = "mouse", lpTimer = null, lpStart = null, suppressClickUnti
 let lastClick = null; // {abbr, before, t} — lets a double-click undo the two clicks that made it
 
 function wireStateHandlers(node, abbr){
+  node.addEventListener("pointerenter", e=>showStateTooltip(e, abbr));
+  node.addEventListener("pointermove", positionMapTooltip);
+  node.addEventListener("pointerleave", hideMapTooltip);
   node.addEventListener("pointerdown", e=>{
     lastPointerType = e.pointerType;
+    hideMapTooltip();
     clearTimeout(lpTimer);
     if(e.pointerType!=="touch") return;
     lpStart = {x:e.clientX, y:e.clientY};
@@ -1144,6 +1359,27 @@ function renderMapView(c){
     });
   });
   c.appendChild(splitRow);
+
+  // Mobile-friendly tappable pills for small East Coast states (shown on <=640px via CSS).
+  const coastRow = document.createElement("div"); coastRow.className="coast-pills";
+  COAST_CALLOUTS.forEach(abbr=>{
+    if(included[abbr]===false || !evOf(abbr)) return;
+    const a = assignments[abbr];
+    const p = a && partyOf(a.party);
+    const fill = p ? shade(p.color, a.strength) : "var(--map-empty)";
+    const rgb = p ? fill.match(/\d+/g).map(Number) : null;
+    const brightness = rgb && (rgb[0]*299 + rgb[1]*587 + rgb[2]*114)/1000;
+    const ink = rgb ? (brightness >= 160 ? "#151922" : "#fff") : "var(--ink)";
+    const pill = document.createElement("button");
+    pill.type = "button";
+    pill.className = "coast-pill";
+    pill.style.background = fill;
+    pill.style.color = ink;
+    pill.innerHTML = `${abbr} <span class="n">${mapLabelVotes(abbr)}</span>`;
+    wireStateHandlers(pill, abbr);
+    coastRow.appendChild(pill);
+  });
+  if(coastRow.childElementCount) c.appendChild(coastRow);
 
   const dbl = document.createElement("div");
   dbl.style.cssText="text-align:center;color:var(--muted-2);font-size:.78rem;margin-top:10px";
@@ -1264,7 +1500,20 @@ function renderSummaryView(c){
     box.appendChild(footTable);
   }
 
-  c.appendChild(box);
+  const summaryWrap = document.createElement("div"); summaryWrap.className="summary-wrap";
+  const summaryActions = document.createElement("div"); summaryActions.className="summary-actions";
+  const editDetailsBtn = el("button","act-btn","Edit candidate details");
+  editDetailsBtn.addEventListener("click", ()=>{
+    candidateDetailsOpen = true;
+    renderPresidentLeft();
+    if(narrow()) setDrawerOpen(true);
+    const card = document.getElementById("candidateDetailsCard");
+    if(card){ card.open = true; card.scrollIntoView({behavior:"smooth", block:"nearest"}); card.querySelector("input")?.focus(); }
+  });
+  summaryActions.appendChild(editDetailsBtn);
+  summaryWrap.appendChild(summaryActions);
+  summaryWrap.appendChild(box);
+  c.appendChild(summaryWrap);
 }
 
 function renderEvEditorView(c){
@@ -1319,10 +1568,10 @@ function renderPresidentRight(){
     const split = districtStates[abbr];
 
     if(!split){
-      const evLabel = document.createElement("div"); evLabel.className="field-label"; evLabel.textContent="Electoral Votes";
+      const evLabel = document.createElement("label"); evLabel.className="field-label"; evLabel.htmlFor="sd-ev"; evLabel.textContent="Electoral Votes";
       card.appendChild(evLabel);
       const evInput = document.createElement("input");
-      evInput.className="ev-input"; evInput.type="number"; evInput.min="0"; evInput.value=evOf(abbr);
+      evInput.id="sd-ev"; evInput.className="ev-input"; evInput.type="number"; evInput.min="0"; evInput.value=evOf(abbr);
       evInput.addEventListener("change", e=>{
         const v = Math.max(0, parseInt(e.target.value)||0);
         evOverrides[abbr] = v; save(); renderAll();
@@ -1333,8 +1582,8 @@ function renderPresidentRight(){
     const distLabel = document.createElement("div"); distLabel.className="field-label"; distLabel.textContent="Congressional Districts";
     card.appendChild(distLabel);
     const distRow = document.createElement("div"); distRow.className="toggle-row";
-    distRow.innerHTML = `<span>Split EVs by district (like Maine/Nebraska)</span>
-      <label class="switch"><input type="checkbox" ${split?"checked":""}><span class="slider"></span></label>`;
+    distRow.innerHTML = `<label class="toggle-text" for="sd-split">Split EVs by district (like Maine/Nebraska)</label>
+      <label class="switch"><input id="sd-split" type="checkbox" ${split?"checked":""}><span class="slider"></span></label>`;
     distRow.querySelector("input").addEventListener("change", e=>{
       if(e.target.checked){
         const totalEv = evOf(abbr);
@@ -1349,10 +1598,10 @@ function renderPresidentRight(){
     card.appendChild(distRow);
 
     if(split){
-      const atLargeLabel = document.createElement("div"); atLargeLabel.className="field-label"; atLargeLabel.textContent="At-Large EV (goes to the winner below)";
+      const atLargeLabel = document.createElement("label"); atLargeLabel.className="field-label"; atLargeLabel.htmlFor="sd-atlarge"; atLargeLabel.textContent="At-Large EV (goes to the winner below)";
       card.appendChild(atLargeLabel);
       const atLargeInput = document.createElement("input");
-      atLargeInput.className="ev-input"; atLargeInput.type="number"; atLargeInput.min="0"; atLargeInput.value=split.atLargeEv;
+      atLargeInput.id="sd-atlarge"; atLargeInput.className="ev-input"; atLargeInput.type="number"; atLargeInput.min="0"; atLargeInput.value=split.atLargeEv;
       atLargeInput.addEventListener("change", e=>{ split.atLargeEv = Math.max(0, parseInt(e.target.value)||0); save(); renderAll(); });
       card.appendChild(atLargeInput);
 
@@ -1412,8 +1661,8 @@ function renderPresidentRight(){
     const incLabel = document.createElement("div"); incLabel.className="field-label"; incLabel.textContent="Participation";
     card.appendChild(incLabel);
     const trow = document.createElement("div"); trow.className="toggle-row";
-    trow.innerHTML = `<span>Include in election</span>
-      <label class="switch"><input type="checkbox" ${included[s[1]]!==false?"checked":""}><span class="slider"></span></label>`;
+    trow.innerHTML = `<label class="toggle-text" for="sd-include">Include in election</label>
+      <label class="switch"><input id="sd-include" type="checkbox" ${included[s[1]]!==false?"checked":""}><span class="slider"></span></label>`;
     trow.querySelector("input").addEventListener("change", e=>{
       included[s[1]] = e.target.checked; save(); renderAll();
     });
@@ -1446,15 +1695,32 @@ function renderPresidentRight(){
 
   const listCard = document.createElement("div"); listCard.className="card";
   listCard.innerHTML = `<h3>All States</h3>`;
+  const searchInp = document.createElement("input");
+  searchInp.type = "search";
+  searchInp.className = "state-search";
+  searchInp.placeholder = "Filter states...";
+  searchInp.setAttribute("aria-label", "Filter states");
+  searchInp.value = stateFilterQuery;
+  listCard.appendChild(searchInp);
+
   const list = document.createElement("div"); list.className="states-list";
+  const rowItems = [];
   STATES.slice().sort((a,b)=>a[0].localeCompare(b[0])).forEach(s=>{
     const abbr=s[1]; const inc = included[abbr]!==false;
     const a = assignments[abbr]; const p = a && partyOf(a.party);
-    const row = document.createElement("div"); row.className="row"+(inc?"":" excluded");
+    const row = document.createElement("div");
+    row.className="row"+(inc?"":" excluded")+(selectedState===abbr?" active-row":"");
     row.innerHTML = `<span><span class="dot" style="background:${p?p.color:'var(--map-empty)'}"></span>${s[0]}</span><span class="mono">${evOf(abbr)}</span>`;
     row.addEventListener("click", ()=>{ selectedState=abbr; renderAll(); });
     list.appendChild(row);
+    rowItems.push({row, text:`${s[0]} ${abbr}`.toLowerCase()});
   });
+  const applyStateFilter = ()=>{
+    const q = stateFilterQuery.trim().toLowerCase();
+    for(const item of rowItems) item.row.style.display = (!q || item.text.includes(q)) ? "" : "none";
+  };
+  applyStateFilter();
+  searchInp.addEventListener("input", ()=>{ stateFilterQuery = searchInp.value; applyStateFilter(); });
   listCard.appendChild(list);
   wrap.appendChild(listCard);
 }
@@ -1475,17 +1741,19 @@ function contingent(mode){
   const winner = votes.find(v=>v.n>=need) || null;
   return {o, eligible, votes, need, grandTotal, noVote:grandTotal-cast, winner};
 }
-function renderContingentCard(mode){
+function renderContingentScoreboard(mode){
+  const {wrap: card, majority, grandTotal} = renderTallyBar(mode);
   const r = contingent(mode);
-  const card = el("div","card result");
+  const meta = el("div","scoreboard-meta");
+  const head = el("div","result-head");
+  const cap = el("div","tally-caption", `${majority} to win of ${grandTotal} total`);
   const body = el("div","result-lines");
   const unit = mode==="house" ? "delegations" : "senators";
   const office = mode==="house" ? "President" : "Vice President";
-  const head = el("div","result-head");
   if(!r.eligible.length){
     head.innerHTML = `<b>No candidates yet</b>`;
     body.innerHTML = `<div>Assign states on the President tab first: only candidates who won electoral votes can be chosen here.</div>`;
-    card.appendChild(head); card.appendChild(body); return card;
+    meta.appendChild(head); meta.appendChild(cap); card.appendChild(meta); card.appendChild(body); return card;
   }
   if(r.winner){
     head.innerHTML = `<span class="dot big" style="background:${esc(r.winner.p.color)}"></span><b>${esc(r.winner.p.name)} ticket elected ${office}</b> <span class="mono">${r.winner.n} of ${r.grandTotal}</span>`;
@@ -1502,7 +1770,7 @@ function renderContingentCard(mode){
     ? "Under the 20th Amendment, if the House hasn't chosen by Inauguration Day, the Vice President-elect acts as President until it does."
     : "If the Senate also can't choose, the Presidential Succession Act puts the Speaker of the House next in line to act as President.");
   body.innerHTML = lines.map(l=>`<div>${l}</div>`).join("");
-  card.appendChild(head); card.appendChild(body);
+  meta.appendChild(head); meta.appendChild(cap); card.appendChild(meta); card.appendChild(body);
   return card;
 }
 
@@ -1514,6 +1782,7 @@ const nextHouse = cur => {
 };
 function renderHouseLeft(){
   const wrap = document.getElementById("sideLeft"); wrap.innerHTML="";
+  appendDrawerHeader(wrap, "House Setup");
   const brush = el("div","card");
   brush.innerHTML = `<h3>Assign Delegation</h3>`;
   brush.appendChild(el("div","tool-hint","Tap a state to cycle its delegation's one vote through your parties, then Split (an evenly divided delegation casts no vote)."));
@@ -1539,8 +1808,7 @@ function renderHouseLeft(){
 }
 function renderHouseCenter(){
   const c = document.getElementById("center"); c.innerHTML="";
-  c.appendChild(renderTally("house"));
-  c.appendChild(renderContingentCard("house"));
+  c.appendChild(renderContingentScoreboard("house"));
   const eligibleIds = contingent("house").eligible.map(p=>p.id);
   const grid = el("div","house-grid");
   STATES.filter(s=>s[1]!=="DC").sort((a,b)=>a[0].localeCompare(b[0])).forEach(s=>{
@@ -1550,8 +1818,9 @@ function renderHouseCenter(){
     const p = inc ? partyOf(val) : null;
     if(p){ cell.style.background=p.color; cell.style.color="#fff"; if(eligibleIds.length && !eligibleIds.includes(p.id)) cell.classList.add("ineligible"); }
     else if(inc && val===SPLIT) cell.classList.add("split");
-    cell.title = `${s[0]}: ${p ? p.name : val===SPLIT ? "split delegation (no vote)" : "unassigned"}`;
-    cell.innerHTML = `<span class="abbr">${abbr}</span><span class="n">${val===SPLIT && inc ? "Split" : s[3]+" seats"}</span>`;
+    const seatLabel = s[3] === 1 ? "1 seat" : `${s[3]} seats`;
+    cell.title = `${s[0]} (${seatLabel}): ${p ? p.name : val===SPLIT ? "split delegation (no vote)" : "unassigned"}`;
+    cell.innerHTML = `<span class="abbr">${abbr}</span><span class="n">${val===SPLIT && inc ? "Split" : seatLabel}</span>`;
     cell.addEventListener("click", ()=>{ if(inc){ houseAssign[abbr]=nextHouse(val); save(); renderAll(); } });
     grid.appendChild(cell);
   });
@@ -1576,6 +1845,7 @@ function renderHouseRight(){
 /* ============================== SENATE TAB ============================== */
 function renderSenateLeft(){
   const wrap = document.getElementById("sideLeft"); wrap.innerHTML="";
+  appendDrawerHeader(wrap, "Senate Setup");
   const brush = document.createElement("div"); brush.className="card";
   brush.innerHTML = `<h3>Assign Seat</h3>`;
   const hint = document.createElement("div");
@@ -1615,8 +1885,7 @@ function renderSenateLeft(){
 }
 function renderSenateCenter(){
   const c = document.getElementById("center"); c.innerHTML="";
-  c.appendChild(renderTally("senate"));
-  c.appendChild(renderContingentCard("senate"));
+  c.appendChild(renderContingentScoreboard("senate"));
   const grid = el("div","senate-grid");
   STATES.forEach(s=>{
     const abbr=s[1]; if(included[abbr]===false) return;
@@ -1651,12 +1920,15 @@ function renderSenateRight(){
 
 /* ============================== MAIN RENDER ============================== */
 function renderAll(){
-  document.getElementById("electionTag").textContent = `Real ${electionYear} presidential baseline | fully editable`;
+  hideMapTooltip();
+  document.getElementById("electionTag").textContent = `Real ${electionYear} presidential baseline · fully editable`;
   if(electionYear !== 2024) activeTab = "president";
   document.querySelectorAll("#tabs .tab-btn").forEach(button=>{
+    const isDis = electionYear !== 2024 && button.dataset.tab !== "president";
     button.classList.toggle("active", button.dataset.tab===activeTab);
-    button.disabled = electionYear !== 2024 && button.dataset.tab !== "president";
-    button.title = button.disabled ? "Switch to 2024 to use the congressional simulators" : "";
+    button.classList.toggle("is-disabled", isDis);
+    button.setAttribute("aria-disabled", String(isDis));
+    button.title = isDis ? "Switch Election year to 2024 to use the House & Senate simulators" : "";
   });
   if(activeTab==="president"){ renderPresidentLeft(); renderPresidentCenter(); renderPresidentRight(); }
   else if(activeTab==="house"){ renderHouseLeft(); renderHouseCenter(); renderHouseRight(); }
@@ -1666,19 +1938,23 @@ function renderAll(){
 /* ============================== THEME ============================== */
 function applyTheme(theme){
   document.documentElement.setAttribute("data-theme", theme);
-  document.querySelectorAll("#themeToggle .tab-btn").forEach(b=>{
-    b.classList.toggle("active", b.dataset.themeChoice===theme);
-  });
+  const btn = document.getElementById("themeToggle");
+  if(btn){
+    btn.textContent = theme === "dark" ? "☀ Light" : "☾ Dark";
+    btn.title = theme === "dark" ? "Switch to light mode" : "Switch to dark mode";
+    btn.setAttribute("aria-label", btn.title);
+  }
   try{ localStorage.setItem("electoral_studio_theme", theme); }catch(e){}
+  if(initialized) renderAll();
 }
 function initTheme(){
   let theme;
   try{ theme = localStorage.getItem("electoral_studio_theme"); }catch(e){}
   if(!theme) theme = window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
   applyTheme(theme);
-  document.getElementById("themeToggle").addEventListener("click", e=>{
-    const b = e.target.closest("[data-theme-choice]"); if(!b) return;
-    applyTheme(b.dataset.themeChoice);
+  document.getElementById("themeToggle")?.addEventListener("click", ()=>{
+    const cur = document.documentElement.getAttribute("data-theme") || "dark";
+    applyTheme(cur === "dark" ? "light" : "dark");
   });
 }
 
@@ -1689,18 +1965,36 @@ document.getElementById("shareBtn").addEventListener("click", shareLink);
 document.getElementById("pngBtn").addEventListener("click", downloadPng);
 document.addEventListener("keydown", e=>{
   const t = e.target;
-  if(t && (t.tagName==="INPUT" || t.tagName==="TEXTAREA" || t.isContentEditable)) return;
-  if(!(e.ctrlKey||e.metaKey)) return;
+  if(t && (t.tagName==="INPUT" || t.tagName==="TEXTAREA" || t.tagName==="SELECT" || t.isContentEditable)) return;
+  if(e.key === "Escape"){
+    setDrawerOpen(false);
+    hideMapTooltip();
+    return;
+  }
+  if(e.ctrlKey || e.metaKey){
+    const k = e.key.toLowerCase();
+    if(k==="z" && !e.shiftKey){ e.preventDefault(); undo(); }
+    else if(k==="y" || (k==="z" && e.shiftKey)){ e.preventDefault(); redo(); }
+    return;
+  }
+  if(e.altKey || activeTab!=="president" || presidentView!=="map") return;
   const k = e.key.toLowerCase();
-  if(k==="z" && !e.shiftKey){ e.preventDefault(); undo(); }
-  else if(k==="y" || (k==="z" && e.shiftKey)){ e.preventDefault(); redo(); }
+  if(k==="c" || k==="0"){ brushMode="cycle"; renderPresidentCenter(); }
+  else if(k==="x"){ brushMode="clear"; renderPresidentCenter(); }
+  else if(k==="d"){ brushMode="details"; renderPresidentCenter(); }
+  else if(/^[1-9]$/.test(k)){
+    const p = parties[Number(k)-1];
+    if(p){ brushMode=p.id; renderPresidentCenter(); }
+  }
 });
 window.addEventListener("hashchange", loadFromHash);
+window.addEventListener("scroll", hideMapTooltip, true);
 
 initTheme();
 if(!loadSaved()) initDefaults();
 undoStack = [serial()];
 updateHistoryButtons();
+initialized = true;
 renderAll();
 loadFromHash();
 })();

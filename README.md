@@ -13,13 +13,19 @@ a fictional future election, an alternate-history "what if," or just a personal 
   be edited. Modern state outlines are used as a reference. The congressional simulators
   are available in 2024 mode. Save a named scenario before switching years to revisit it later.
 
-- **President tab** — real US state shapes (not a cartogram). A tool bar above the map picks
-  what a tap does: cycle parties, paint one party, clear, or open the detail panel (edit
-  electoral votes, include/exclude a state entirely, or set its winner directly). Desktop
-  shortcuts: right-click clears, double-click opens details; on phones, long-press opens details
+- **President tab** — real US state shapes (not a cartogram) seeded with certified 2024
+  margin tiers (Safe / Likely / Lean / Tilt) and a one-click toggle to flat Safe colors.
+  A tool bar above the map picks what a tap does: cycle parties, paint one party, clear, or
+  open the detail panel (edit electoral votes, include/exclude a state entirely, or set its
+  winner directly). Desktop shortcuts: `C` cycle, `1`–`6` party paint, `X` clear, `D` details,
+  right-click clears, double-click opens details; hover tooltips show state margins; on phones,
+  long-press opens details and small East Coast states get tappable pills below the map
+- **Counties view** — 2024 nationwide and per-state county swing simulator (Uniform and
+  PVI-weighted swings, actual/shift/turnout palettes, Census CVAP turnout estimates, live
+  projected electoral vote readout, and one-click apply to the presidential map)
 - **Live result** — declares the winner, a 269-269 tie, or a contingent election; shows the
   fewest states the runner-up needs to flip, the fewest flips that deny the leader a majority,
-  and every state not rated Safe
+  and battleground chips (expandable to all non-Safe states)
 - **Fully custom parties** — up to 6 in 2024 and 12 in historical mode, each with its own name, abbreviation, and color
 - **Safe / Likely / Lean / Tilt** confidence grading per state, like a real forecast map
 - **Maine & Nebraska congressional-district splits** modeled as their own 1-EV chips,
@@ -68,4 +74,6 @@ file server (e.g. `python -m http.server`).
 | `style.css` | All styling |
 | `state_paths.js` | Real US state boundary SVG path data |
 | `app.js` | All interactive logic — data, rendering, event handling |
+| `county_swing.js` | 2024 county-level swing simulator |
+| `county_cvap_2024.json` | 2020–2024 Census ACS county citizen voting-age population estimates |
 | `historical_elections.js` | Historical presidential election baselines |
