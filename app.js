@@ -805,6 +805,27 @@ function renderPresidentCenter(){
     document.querySelector(".election-year select")?.focus();
   });
   c.appendChild(renderPresidentScoreboard(yearControl));
+  if(electionYear===2024){
+    const preview=document.createElement('details');
+    preview.style.cssText='padding:10px;font-size:14px';
+    preview.innerHTML=`<summary style="cursor:pointer">2024 uniform swing · preview only</summary>
+    <p>Shift the Democratic margin in every state. Uses the original 2024 results, holding the five district votes fixed. Your edits stay intact.</p>
+    <label>R +15 <input type="range" min="-15" max="15" step=".1" value="0" aria-label="Shift in Democratic margin"> D +15</label>
+    <p role="status"></p>`;
+    const slider=preview.querySelector('input');
+    slider.oninput=()=>{
+      let d=2, ties=0;
+      const flips=[];
+      for(const [,state,ev] of STATES){
+        const m=REAL_MARGINS_2024[state],next=m+Number(slider.value);
+        const votes=DEFAULT_DISTRICTS[state]?.atLargeEv??ev;
+        if(next>0)d+=votes;else if(next===0)ties+=votes;
+        if(m*next<0)flips.push(state);
+      }
+      preview.querySelector('p:last-child').textContent='D margin shift '+slider.value+' pts · D '+d+' / R '+(538-d-ties)+(ties?' / tied '+ties:'')+' · Flips: '+(flips.join(', ')||'none');
+    };
+    slider.oninput();c.appendChild(preview);
+  }
 
   const toggle = document.createElement("div"); toggle.className="view-toggle";
   if(electionYear !== 2024 && presidentView === "counties") presidentView = "map";
@@ -1998,3 +2019,9 @@ initialized = true;
 renderAll();
 loadFromHash();
 })();
+document.querySelector('#simplify').onclick=function(){
+ const active=document.body.classList.toggle('simple');
+ this.textContent=active?'Advanced view':'Simple view';
+ this.setAttribute('aria-pressed',String(active));
+ window.dispatchEvent(new Event('resize'));
+};

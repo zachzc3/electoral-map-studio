@@ -461,3 +461,9 @@ svg.usmap path, svg.usmap circle, .house-cell, .seat, .tool-btn, .split-chip, .c
 
 /* iPhones zoom the page when a field under 16px gets focus */
 @media(pointer:coarse){input:not([type=checkbox],[type=radio],[type=range],[type=color],[type=file],[type=button],[type=submit]),select,textarea{font-size:16px!important}}
+@media(min-width:901px){
+  body.simple main{grid-template-columns:minmax(0,1fr)}
+  body.simple main .side{display:none}
+  body.simple #center{width:100%;max-width:1120px;margin:auto}
+}
+@media(max-width:900px){body.simple #sideRight{display:none}}
