@@ -533,3 +533,16 @@ svg.usmap path, svg.usmap circle, .house-cell, .seat, .tool-btn, .split-chip, .c
   body.simple #center{width:100%;max-width:1120px;margin:auto}
 }
 @media(max-width:900px){body.simple #sideRight{display:none}}
+
+/* ---------- site menu shared by every Alternate American Elections page ---------- */
+#siteNav{display:flex; align-items:center; gap:2px 18px; flex-wrap:wrap; flex:none; padding:8px clamp(12px,2vw,24px); background:var(--panel); border-bottom:1px solid var(--line); font-size:13px}
+#siteNav a{padding:6px 0; color:var(--muted); font-weight:550; text-decoration:none; border-bottom:2px solid transparent}
+#siteNav a.on,#siteNav a:hover{color:var(--accent); border-color:currentColor}
+.tools-menu{display:none}
+@media(max-width:1100px){
+  .tools-menu{display:block; flex:none; width:100%; min-height:44px; padding:8px clamp(12px,2vw,24px); text-align:left; font:inherit; font-weight:600; color:var(--ink); background:var(--panel); border:0; border-bottom:1px solid var(--line); border-radius:0; cursor:pointer}
+  #siteNav{display:none}
+  .tools-menu[aria-expanded="true"] + #siteNav{display:grid; grid-template-columns:1fr 1fr}
+  #siteNav strong{display:none!important}
+  #siteNav a{margin:0!important; padding:10px 0}
+}
