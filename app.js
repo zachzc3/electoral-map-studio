@@ -83,26 +83,28 @@ const MAP_VIEWBOX = "0 0 1020 593";
 const LABEL_POS = {
   AK:{x:122.9,y:490.0}, AL:{x:649.4,y:412.0}, AR:{x:542.4,y:372.8},
   AZ:{x:200.0,y:356.9}, CA:{x:71.7,y:287.0}, CO:{x:314.5,y:270.0},
-  FL:{x:758.6,y:492.6}, GA:{x:724,y:422}, HI:{x:302,y:566},
+  FL:{x:764.6,y:505}, GA:{x:724,y:422}, HI:{x:302,y:566},
   IA:{x:521.2,y:213.8}, ID:{x:191.5,y:151.3}, IL:{x:595.4,y:249.9},
   IN:{x:646.2,y:249.9}, KS:{x:442.7,y:292.3}, KY:{x:674.9,y:299.7},
-  LA:{x:544.5,y:440.7}, ME:{x:878.5,y:104.5}, MI:{x:661.1,y:183.1},
+  LA:{x:544.5,y:440.7}, ME:{x:889,y:93}, MI:{x:661.1,y:183.1},
   MN:{x:500.0,y:118.5}, MO:{x:542.4,y:295.5}, MS:{x:595.4,y:416.3},
   MT:{x:278.4,y:89.8}, NC:{x:777.7,y:330.4}, ND:{x:413.0,y:92.0},
   NE:{x:419.4,y:221.3}, NM:{x:298.6,y:369.6}, NV:{x:129.0,y:231.9},
   NY:{x:814.8,y:157.7}, OH:{x:701.4,y:237.2}, OK:{x:459.7,y:359.0},
-  OR:{x:97.2,y:125.9}, PA:{x:779.8,y:209.6}, SC:{x:753.3,y:367.5},
+  OR:{x:97.2,y:125.9}, PA:{x:779.8,y:209.6}, SC:{x:759.3,y:373.5},
   SD:{x:414.1,y:160.9}, TN:{x:648.4,y:343.1}, TX:{x:425.8,y:447.0},
   UT:{x:211.7,y:263.7}, VA:{x:783.0,y:285.9}, WA:{x:122.6,y:51.7},
   WI:{x:577.3,y:152.4}, WV:{x:737.4,y:271.1}, WY:{x:298.6,y:179.9},
 };
-// Hand-placed inset spot for the one district the reference map actually draws a circle for
-// (real 2024 had exactly one divergent district per state). Any OTHER divergent district —
-// ME-1, NE-1, NE-3, or a district on a state you've toggled districts on for — has no curated
-// spot, so it falls back to a small computed position offset from that state's own label.
+// Hand-placed circles for Maine and Nebraska's districts. ME-1 sits just offshore because
+// southern Maine is too narrow to hold it. A district on any other state has no curated spot,
+// so it falls back to a small computed position offset from that state's own label.
 const SPLIT_INSET = {
-  "ME-2": {cx:887, cy:60, r:13, labelX:887, labelY:60},
-  "NE-2": {cx:456, cy:234, r:14, labelX:456, labelY:234},
+  "ME-1": {cx:907, cy:122, r:12},
+  "ME-2": {cx:889, cy:58, r:12},
+  "NE-1": {cx:462, cy:206, r:12},
+  "NE-2": {cx:456, cy:234, r:14},
+  "NE-3": {cx:382, cy:214, r:12},
 };
 const COAST_CALLOUTS = ["VT", "NH", "MA", "RI", "CT", "NJ", "DE", "MD", "DC"];
 const COAST_CALLOUT_X = 925, COAST_CALLOUT_Y = 137, COAST_CALLOUT_STEP = 29;
@@ -110,10 +112,10 @@ function fallbackInsetPos(stateAbbr, districtIndex){
   const boxIndex = COAST_CALLOUTS.indexOf(stateAbbr);
   const base = LABEL_POS[stateAbbr] || (boxIndex >= 0 &&
     {x: COAST_CALLOUT_X + 40, y: COAST_CALLOUT_Y + boxIndex * COAST_CALLOUT_STEP});
-  if(!base) return {cx:0,cy:0,r:10,labelX:0,labelY:4};
+  if(!base) return {cx:0,cy:0,r:10};
   const angle = districtIndex * 2.4; // spread multiple fallback insets apart visually
   const cx = base.x + 26 + Math.cos(angle)*16, cy = base.y - 20 + Math.sin(angle)*16;
-  return {cx, cy, r:11, labelX:cx, labelY:cy};
+  return {cx, cy, r:11};
 }
 
 /* ============================== STATE ============================== */
@@ -531,7 +533,7 @@ async function downloadPng(){
   try{
     const cs = getComputedStyle(document.documentElement);
     const v = n => cs.getPropertyValue(n).trim();
-    const colors = {empty:v("--map-empty"), ink:v("--ink"), muted:v("--muted-2"), bg:v("--bg"), sub:v("--muted")};
+    const colors = mapStyle === "wiki" ? WIKI_COLORS : {empty:v("--map-empty"), ink:v("--ink"), muted:v("--muted-2"), bg:v("--bg"), sub:v("--muted")};
     const svg = buildMapSvg(null, colors);
     const MW = 2040, MH = Math.round(MW*593/1020);
     svg.setAttribute("xmlns", SVG_NS); svg.setAttribute("width", MW); svg.setAttribute("height", MH);
@@ -1024,10 +1026,16 @@ function renderToolbar(){
   mk("clear","Clear",null,"Tap a state to make it unassigned (Shortcut: X)");
   mk("details","Details",null,"Tap a state to edit it (Shortcut: D)");
 
-  if(electionYear === 2024){
+  tools.appendChild(el("span","tool-spacer"));
+  const styleBtn = el("button","margin-preset-btn map-style-btn", mapStyle === "wiki" ? "Show margin shading" : "Wikipedia style");
+  styleBtn.title = mapStyle === "wiki" ? "Shade states by Safe/Likely/Lean/Tilt and show the tier tools" : "One flat colour per winner, like Wikipedia's maps";
+  styleBtn.addEventListener("click", ()=>{
+    setMapStyle(mapStyle === "wiki" ? "tiers" : "wiki");
+    document.querySelector(".map-style-btn")?.focus();
+  });
+  tools.appendChild(styleBtn);
+  if(electionYear === 2024 && mapStyle === "tiers"){
     const anyNonSafe = STATES.some(([,abbr])=>included[abbr]!==false && assignments[abbr] && assignments[abbr].strength !== "safe");
-    const spacer = el("span","tool-spacer");
-    tools.appendChild(spacer);
     const preset = el("button","margin-preset-btn", anyNonSafe ? "Flat Safe colors" : "2024 margins");
     preset.title = anyNonSafe ? "Set all assigned states to flat Safe shading" : "Shade assigned states by real 2024 margin tiers (Safe/Likely/Lean/Tilt)";
     preset.addEventListener("click", ()=>{
@@ -1047,7 +1055,7 @@ function renderToolbar(){
     b.addEventListener("click", ()=>{ brushStrength=st; renderPresidentCenter(); });
     srow.appendChild(b);
   });
-  card.appendChild(srow);
+  if(mapStyle === "tiers") card.appendChild(srow);
   card.appendChild(el("div","tool-hint","Tap a state to apply. Shortcuts: C cycle, 1–3 parties, X clear, D details · right-click clears, double-click/long-press opens details."));
   return card;
 }
@@ -1066,6 +1074,24 @@ function hexToRgb(h){
 }
 // Same look as the on-screen CSS color-mix shading, baked into a flat RGB colour for coast callouts & PNG export.
 const STRENGTH_MIX = {safe:1, likely:0.78, lean:0.58, tilt:0.40};
+// "wiki" paints each winner one flat colour on white, like Wikipedia's electoral maps;
+// "tiers" shades by Safe/Likely/Lean/Tilt. Display only: it never changes the map's data.
+const MAP_STYLE_KEY = "electoral_studio_map_style";
+let mapStyle = "wiki";
+try{ if(localStorage.getItem(MAP_STYLE_KEY) === "tiers") mapStyle = "tiers"; }catch(e){}
+const WIKI_COLORS = {flat:true, empty:"#b3b3b3", excluded:"#e6e6e6", ink:"#000000", muted:"#72777d", bg:"#ffffff", sub:"#54595d"};
+function setMapStyle(style){
+  mapStyle = style;
+  try{ localStorage.setItem(MAP_STYLE_KEY, style); }catch(e){}
+  renderPresidentCenter();
+}
+// The tier controls are hidden in the flat style, so painting there always means Safe.
+function paintStrength(){ return mapStyle === "wiki" ? "safe" : brushStrength; }
+function brightnessOf(hex){
+  const [r,g,b] = hexToRgb(hex);
+  return (r*299 + g*587 + b*114)/1000;
+}
+function flatInk(party){ return party && brightnessOf(party.color) < 100 ? "#ffffff" : WIKI_COLORS.ink; }
 function isLightTheme(){ return document.documentElement.getAttribute("data-theme")==="light"; }
 function shade(hex, strength){
   const w = STRENGTH_MIX[strength] ?? 1;
@@ -1135,10 +1161,11 @@ function buildCoastCallout(abbr, index, handlers, exportColors){
   const voteCount = mapLabelVotes(abbr);
   const assignment = assignments[abbr];
   const party = partyOf(assignment?.party);
-  const fill = party ? shade(party.color, assignment.strength) : exportColors?.empty || "var(--map-empty)";
+  const flat = exportColors ? exportColors.flat : mapStyle === "wiki";
+  const fill = party ? shade(party.color, flat ? "safe" : assignment.strength) : exportColors?.empty || "var(--map-empty)";
   const rgb = party ? fill.match(/\d+/g).map(Number) : null;
   const brightness = rgb && (rgb[0]*299 + rgb[1]*587 + rgb[2]*114)/1000;
-  const ink = rgb ? (brightness >= 160 ? "#151922" : "#fff") : exportColors?.ink || "var(--ink)";
+  const ink = flat ? flatInk(party) : rgb ? (brightness >= 160 ? "#151922" : "#fff") : exportColors?.ink || "var(--ink)";
   const group = document.createElementNS(SVG_NS,"g");
   group.setAttribute("transform",`translate(${COAST_CALLOUT_X} ${COAST_CALLOUT_Y + index * COAST_CALLOUT_STEP})`);
   group.setAttribute("data-coast-state",abbr);
@@ -1184,9 +1211,10 @@ function buildCoastCallout(abbr, index, handlers, exportColors){
 
 function buildMapSvg(handlers, exportColors){
   const X = exportColors;
+  const flat = X ? X.flat : mapStyle === "wiki";
   const svg = document.createElementNS(SVG_NS,"svg");
   svg.setAttribute("viewBox",MAP_VIEWBOX);
-  svg.setAttribute("class","usmap");
+  svg.setAttribute("class", X ? "usmap-static" : "usmap" + (flat ? " flat" : ""));
   const labelAttrs = (t, size)=>{
     if(!X) return;
     t.setAttribute("fill",X.ink); t.setAttribute("font-family","Helvetica Neue, Arial, sans-serif");
@@ -1202,8 +1230,9 @@ function buildMapSvg(handlers, exportColors){
     path.setAttribute("d", d);
     if(X){
       const a = assignments[abbr], p = included[abbr]!==false && a && partyOf(a.party);
-      if(included[abbr]===false){ path.setAttribute("fill","none"); path.setAttribute("stroke",X.muted); path.setAttribute("stroke-dasharray","3 2"); }
-      else { path.setAttribute("fill", p ? shade(p.color, a.strength) : X.empty); path.setAttribute("stroke","#0d1117"); }
+      if(included[abbr]===false && flat){ path.setAttribute("fill",X.excluded); path.setAttribute("stroke","#ffffff"); }
+      else if(included[abbr]===false){ path.setAttribute("fill","none"); path.setAttribute("stroke",X.muted); path.setAttribute("stroke-dasharray","3 2"); }
+      else { path.setAttribute("fill", p ? shade(p.color, flat ? "safe" : a.strength) : X.empty); path.setAttribute("stroke","#0d1117"); }
       path.setAttribute("stroke-width","1");
     } else {
       const title = document.createElementNS(SVG_NS,"title");
@@ -1233,6 +1262,7 @@ function buildMapSvg(handlers, exportColors){
       text.setAttribute("class",`ev-label ${label.className}`);
       labelAttrs(text,label.size);
       if(X) text.setAttribute("text-anchor","middle");
+      if(flat && abbr !== "HI") text.style.fill = flatInk(partyOf(assignments[abbr]?.party)); // Hawaii's label sits in the ocean
       text.textContent = label.value;
       labelLayer.appendChild(text);
     }
@@ -1241,8 +1271,8 @@ function buildMapSvg(handlers, exportColors){
   // Congressional-district insets — drawn for ANY district (on ANY state with districts turned
   // on) whose winner actually differs from its state's own at-large winner, same rule a real
   // results map uses: no need to call out a district that already matches the color it sits on.
-  // ME-2/NE-2 use the reference map's own hand-placed spot; anything else falls back to a small
-  // computed position near that state's label, since no curated spot exists for it.
+  // Maine and Nebraska use hand-placed spots; anything else falls back to a small computed
+  // position near that state's label, since no curated spot exists for it.
   Object.keys(districtStates).forEach(stateAbbr=>{
     if(included[stateAbbr]===false) return;
     let fallbackI = 0;
@@ -1263,9 +1293,10 @@ function buildMapSvg(handlers, exportColors){
       }
       svg.appendChild(circle);
       const dLabel = document.createElementNS(SVG_NS,"text");
-      dLabel.setAttribute("x",inset.labelX); dLabel.setAttribute("y",inset.labelY);
+      dLabel.setAttribute("x",inset.cx); dLabel.setAttribute("y",inset.cy);
       dLabel.setAttribute("class","ev-label district-inset-label");
-      labelAttrs(dLabel, 25);
+      labelAttrs(dLabel, 18);
+      if(flat) dLabel.style.fill = flatInk(p);
       if(X) dLabel.setAttribute("text-anchor","middle");
       dLabel.textContent = d.ev;
       labelLayer.appendChild(dLabel);
@@ -1336,8 +1367,8 @@ function wireStateHandlers(node, abbr){
     if(lastClick && lastClick.abbr===abbr && now-lastClick.t<450) lastClick.t = now;
     else lastClick = {abbr, before: cur ? Object.assign({},cur) : null, t:now};
     if(brushMode==="clear") delete assignments[abbr];
-    else if(brushMode==="cycle") assignments[abbr] = {party:nextPartyId(cur && cur.party), strength:brushStrength};
-    else assignments[abbr] = {party:brushMode, strength:brushStrength};
+    else if(brushMode==="cycle") assignments[abbr] = {party:nextPartyId(cur && cur.party), strength:paintStrength()};
+    else assignments[abbr] = {party:brushMode, strength:paintStrength()};
     save(); renderAll();
   });
   node.addEventListener("contextmenu", e=>{
@@ -1357,10 +1388,21 @@ function wireStateHandlers(node, abbr){
   });
 }
 
+// Worded like the caption under a Wikipedia results map.
+function buildMapCaption(){
+  const {totals} = computeTally("president");
+  const shown = parties.filter(p=>(totals[p.id]||0)>0).sort((a,b)=>totals[b.id]-totals[a.id]);
+  const caption = el("div","map-caption");
+  const denotes = shown.map(p=>`<span class="swatch" style="background:${esc(p.color)}"></span> denotes ${statesCarried(p.id).count ? "states" : "electoral votes"} won by ${esc(p.nominee ? [p.nominee,p.runningMate].filter(Boolean).join("/") : p.name)}`);
+  caption.innerHTML = `Presidential election results map. ${denotes.length ? denotes.join(", ") + ". " : ""}Numbers indicate electoral votes.`;
+  return caption;
+}
+
 function renderMapView(c){
   c.appendChild(renderToolbar());
-  const wrap = document.createElement("div"); wrap.className="mapwrap";
+  const wrap = document.createElement("div"); wrap.className="mapwrap" + (mapStyle === "wiki" ? " flat" : "");
   wrap.appendChild(buildMapSvg(wireStateHandlers));
+  if(mapStyle === "wiki") wrap.appendChild(buildMapCaption());
   c.appendChild(wrap);
 
   // Split-vote controls — full editable chip list for every district on every state that
@@ -1387,7 +1429,7 @@ function renderMapView(c){
     if(included[abbr]===false || !evOf(abbr)) return;
     const a = assignments[abbr];
     const p = a && partyOf(a.party);
-    const fill = p ? shade(p.color, a.strength) : "var(--map-empty)";
+    const fill = p ? shade(p.color, mapStyle === "wiki" ? "safe" : a.strength) : "var(--map-empty)";
     const rgb = p ? fill.match(/\d+/g).map(Number) : null;
     const brightness = rgb && (rgb[0]*299 + rgb[1]*587 + rgb[2]*114)/1000;
     const ink = rgb ? (brightness >= 160 ? "#151922" : "#fff") : "var(--ink)";
@@ -1487,29 +1529,11 @@ function renderSummaryView(c){
   });
   box.appendChild(table);
 
-  // small non-interactive map thumbnail
+  // non-interactive copy of the map, always in the Wikipedia style
   const thumbWrap = document.createElement("div"); thumbWrap.className="infobox-map";
-  const svg = document.createElementNS(SVG_NS,"svg");
-  svg.setAttribute("viewBox",MAP_VIEWBOX);
-  STATES.forEach(s=>{
-    const abbr = s[1];
-    const d = STATE_PATHS[abbr]; if(!d) return;
-    const path = document.createElementNS(SVG_NS,"path");
-    path.setAttribute("d", d);
-    const inc = included[abbr]!==false;
-    const a = assignments[abbr]; const p = inc && a && partyOf(a.party);
-    path.setAttribute("fill", p ? p.color : "var(--map-empty)");
-    path.setAttribute("stroke","#0d1117"); path.setAttribute("stroke-width","1");
-    svg.appendChild(path);
-  });
+  const svg = buildMapSvg(null, WIKI_COLORS);
   thumbWrap.appendChild(svg);
-  const legend = document.createElement("div"); legend.className="infobox-legend";
-  shown.forEach(p=>{
-    const item = document.createElement("span");
-    item.innerHTML = `<span class="dot" style="background:${p.color}"></span>${escapeAttr(p.name)}`;
-    legend.appendChild(item);
-  });
-  thumbWrap.appendChild(legend);
+  thumbWrap.appendChild(buildMapCaption());
   box.appendChild(thumbWrap);
 
   if(electionMeta.priorNominee || shown.length){

@@ -171,12 +171,20 @@ svg.usmap path[data-strength="tilt"]{fill:color-mix(in srgb, var(--state-color, 
 svg.usmap path.selected{stroke:var(--ink); stroke-width:2.5}
 svg.usmap circle.district-inset{cursor:pointer; stroke:#0d1117; stroke-width:1}
 
+/* Flat Wikipedia-style map: always on white with black lettering, in either theme */
+.mapwrap.flat,.infobox-map{--ink:#000; --map-empty:#b3b3b3; background:#fff}
+.mapwrap.flat{border:1px solid var(--line); border-radius:4px; padding:12px 12px 8px}
+svg.usmap.flat path[data-strength]{fill:var(--state-color, var(--map-empty))}
+svg.usmap.flat path.excluded{fill:#e6e6e6 !important; stroke:#fff; stroke-dasharray:none; opacity:1}
+.map-caption{color:#202122; font-family:Arial,"Helvetica Neue",Helvetica,sans-serif; font-size:.8rem; line-height:1.5; text-align:center; margin-top:8px}
+.map-caption .swatch{display:inline-block; width:1.1em; height:1.1em; border:1px solid #202122; border-radius:0; vertical-align:-.2em}
+
 .map-labels{pointer-events:none}
 .ev-label{
   font-family:"Helvetica Neue","IBM Plex Sans",system-ui,sans-serif; font-weight:700; font-size:28px;
   fill:var(--ink); text-anchor:middle; dominant-baseline:central; letter-spacing:0;
 }
-.district-inset-label{font-size:22px}
+.district-inset-label{font-size:18px}
 .state-abbr{font-size:13px; letter-spacing:.05em}
 .state-votes{font-size:24px}
 
@@ -216,8 +224,6 @@ svg.usmap circle.district-inset{cursor:pointer; stroke:#0d1117; stroke-width:1}
 .infobox-footer th{text-align:center; width:50%}
 .infobox-map{padding:10px 14px}
 .infobox-map svg{width:100%; height:auto; display:block}
-.infobox-legend{display:flex; justify-content:center; gap:14px; flex-wrap:wrap; margin-top:8px; font-size:.75rem; color:var(--muted)}
-.infobox-legend .dot{width:9px;height:9px;border-radius:2px;display:inline-block;margin-right:5px}
 
 /* ---------- Electoral vote slider editor ---------- */
 .ev-editor{max-width:640px; margin:0 auto}

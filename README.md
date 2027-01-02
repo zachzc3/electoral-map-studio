@@ -20,6 +20,9 @@ a fictional future election, an alternate-history "what if," or just a personal 
   winner directly). Desktop shortcuts: `C` cycle, `1`–`6` party paint, `X` clear, `D` details,
   right-click clears, double-click opens details; hover tooltips show state margins; on phones,
   long-press opens details and small East Coast states get tappable pills below the map
+- **Wikipedia-style map** — the default look: one flat color per winner on white, black labels,
+  and a caption. "Show margin shading" switches to the tier colors. Used by the map, the Summary
+  infobox, and the saved image
 - **Counties view** — 2024 nationwide and per-state county swing simulator (Uniform and
   PVI-weighted swings, actual/shift/turnout palettes, Census CVAP turnout estimates, live
   projected electoral vote readout, and one-click apply to the presidential map)
