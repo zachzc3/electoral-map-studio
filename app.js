@@ -2035,15 +2035,19 @@ document.addEventListener("keydown", e=>{
     if(p){ brushMode=p.id; renderPresidentCenter(); }
   }
 });
-// Clicking empty space (the ocean or the page around the map) deselects the state. Presses on
-// a state, a control or the detail panel don't count, nor does a drag that started on one.
-const KEEPS_SELECTION = "#sideRight, .usmap path, .usmap circle, [data-coast-state], button, a, input, select, textarea, label, summary, [role=button]";
+// Clicking empty space (the ocean or the page around the map) deselects the state or county. Presses on
+// a state, a county, a control or the detail panel don't count, nor does a drag that started on one.
+const KEEPS_SELECTION = "#sideRight, .usmap path, .usmap circle, [data-coast-state], .county-map path, .county-details, .county-table, button, a, input, select, textarea, label, summary, [role=button]";
 const keepsSelection = e => e.composedPath().some(n=>n instanceof Element && n.matches(KEEPS_SELECTION));
 let pressedEmptySpace = false;
 document.addEventListener("pointerdown", e=>{ pressedEmptySpace = !keepsSelection(e); }, true);
 document.addEventListener("click", e=>{
-  if(!pressedEmptySpace || !selectedState || activeTab!=="president" || keepsSelection(e)) return;
-  selectedState = null; renderAll();
+  if(!pressedEmptySpace || activeTab!=="president" || keepsSelection(e)) return;
+  if(presidentView === "counties"){
+    CountySwing.clearSelection();
+    // Leave the county panel in place: rebuilding it would drop slider changes not yet applied.
+    if(selectedState){ selectedState = null; renderPresidentRight(); }
+  } else if(selectedState){ selectedState = null; renderAll(); }
 });
 window.addEventListener("hashchange", loadFromHash);
 window.addEventListener("scroll", hideMapTooltip, true);

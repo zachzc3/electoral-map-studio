@@ -2,6 +2,7 @@ const CountySwing = (() => {
   const SOURCE = "https://zachzc3.github.io/politics/data/";
   const WIDTH = 580, HEIGHT = 270;
   let resultsRequest, mapRequest, turnoutRequest;
+  let clearSelection = () => {}; // set by render() for the panel now on screen
   const maps = new Map();
   const loadJson = async (file, base = SOURCE) => {
     const response = await fetch(base + file);
@@ -398,6 +399,13 @@ const CountySwing = (() => {
       showDetails();
       highlightCounty();
     };
+    clearSelection = () => {
+      if (!selectedCounty) return;
+      selectedCounty = null;
+      onCountyChange(null);
+      showDetails();
+      highlightCounty();
+    };
     const renderTable = () => {
       const query = search.value.trim().toLowerCase();
       const matching = query ? orderedRows.filter(row=>countyName(row).toLowerCase().includes(query) ||
@@ -587,5 +595,5 @@ const CountySwing = (() => {
       loadState();
     }).catch(()=>{ status.textContent = "County results could not load. Reopen Counties to try again."; });
   }
-  return { render, stateData, swing, weightedShare, roundShares, redistribute };
+  return { render, stateData, swing, weightedShare, roundShares, redistribute, clearSelection: () => clearSelection() };
 })();
