@@ -138,6 +138,7 @@ let presidentView = "map";
 let countyState = "AZ";
 let countyMode = "national";
 let countyColors = "scenario";
+let countyLayer = "counties"; // nationwide county view: "counties" | "states"
 let countySelection = null;
 let countyScenarios = {};
 let brushStrength = "safe";
@@ -750,7 +751,8 @@ function applyStateVisual(node, abbr){
   delete node.dataset.strength;
 }
 
-function projectCountyOutcome(region, winners){
+// What the presidential map would hold if these county-scenario winners were applied.
+function projectCountyWinners(winners){
   const simAssign = {};
   for(const k of Object.keys(assignments)) simAssign[k] = assignments[k];
   const simDistricts = {};
@@ -766,6 +768,25 @@ function projectCountyOutcome(region, winners){
       }
     }
   }
+  return {simAssign, simDistricts};
+}
+
+// The county scenario as a state map. Borrows the normal map builder by swapping in the projected
+// winners while it runs. Without showDistricts, every state shows its full EV count and no circles.
+function buildProjectedStateMap(winners, showDistricts){
+  const {simAssign, simDistricts} = projectCountyWinners(winners);
+  if(!showDistricts) for(const abbr of Object.keys(simDistricts)){
+    simDistricts[abbr].districts.forEach(d=>{ d.winner = simAssign[abbr]?.party; d.allocation = false; });
+  }
+  const real = [assignments, districtStates];
+  try{
+    [assignments, districtStates] = [simAssign, simDistricts];
+    return buildMapSvg(null, WIKI_COLORS);
+  } finally { [assignments, districtStates] = real; }
+}
+
+function projectCountyOutcome(region, winners){
+  const {simAssign, simDistricts} = projectCountyWinners(winners);
   if(region !== "US"){
     const entry = winners[0];
     if(!entry) return "";
@@ -869,6 +890,9 @@ function renderPresidentCenter(){
         renderPresidentRight();
       },
       projectOutcome: projectCountyOutcome,
+      layer: countyLayer,
+      onLayerChange: layer=>{ countyLayer = layer; },
+      buildStateMap: buildProjectedStateMap,
       esc,
       onApply: (region,scenario,winners)=>{
         countyScenarios[region] = scenario;
@@ -1228,6 +1252,7 @@ function buildMapSvg(handlers, exportColors){
     if(!d) return;
     const path = document.createElementNS(SVG_NS,"path");
     path.setAttribute("d", d);
+    path.dataset.state = abbr;
     if(X){
       const a = assignments[abbr], p = included[abbr]!==false && a && partyOf(a.party);
       if(included[abbr]===false && flat){ path.setAttribute("fill",X.excluded); path.setAttribute("stroke","#ffffff"); }
@@ -1263,6 +1288,7 @@ function buildMapSvg(handlers, exportColors){
       text.setAttribute("x",pos.x);
       text.setAttribute("y",label.y);
       text.setAttribute("class",`ev-label ${label.className}`);
+      text.dataset.labelState = abbr;
       labelAttrs(text,label.size);
       if(X) text.setAttribute("text-anchor","middle");
       if(flat && abbr !== "HI") text.style.fill = flatInk(partyOf(assignments[abbr]?.party)); // Hawaii's label sits in the ocean

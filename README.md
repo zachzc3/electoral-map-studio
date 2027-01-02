@@ -26,6 +26,7 @@ a fictional future election, an alternate-history "what if," or just a personal 
 - **Counties view** — 2024 nationwide and per-state county swing simulator (Uniform and
   PVI-weighted swings, actual/shift/turnout palettes, Census CVAP turnout estimates, live
   projected electoral vote readout, and one-click apply to the presidential map)
+  - Nationwide scenarios can be viewed by county or added up by state, with projected electoral votes
 - **Live result** — declares the winner, a 269-269 tie, or a contingent election; shows the
   fewest states the runner-up needs to flip, the fewest flips that deny the leader a majority,
   and battleground chips (expandable to all non-Safe states)

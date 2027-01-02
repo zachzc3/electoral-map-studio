@@ -68,8 +68,8 @@ const CountySwing = (() => {
     return shares;
   }
 
-  function stateData(results, abbr, partyIds, includedStates) {
-    const fips = abbr === "US" ? "US" : Object.keys(results.states).find(id => results.states[id].po === abbr);
+  // Returns a function giving a county's or state's lean against the nation: 75% 2024, 25% 2020.
+  function leanAgainstNation(results) {
     const national = [0, 0, 0, 0];
     for (const state of Object.values(results.states)) {
       national[0] += state.D;
@@ -81,6 +81,15 @@ const CountySwing = (() => {
     }
     const national24 = national[0] / (national[0] + national[1]);
     const national20 = national[2] / (national[2] + national[3]);
+    return row => {
+      const priorVotes = row.p ? row.p[0] + row.p[1] : 0;
+      return priorVotes ? .75 * (row.D / (row.D + row.R) - national24) + .25 * (row.p[1] / priorVotes - national20) : null;
+    };
+  }
+
+  function stateData(results, abbr, partyIds, includedStates) {
+    const fips = abbr === "US" ? "US" : Object.keys(results.states).find(id => results.states[id].po === abbr);
+    const lean = leanAgainstNation(results);
     const dem = partyIds.indexOf("D"), rep = partyIds.indexOf("R");
     const independent = partyIds.indexOf("I");
     const other = independent >= 0 ? independent : partyIds.findIndex(id => id !== "D" && id !== "R");
@@ -95,8 +104,7 @@ const CountySwing = (() => {
         const twoParty = row.D + row.R;
         const votes = Math.max(twoParty, row.T);
         const demShare = row.D / twoParty;
-        const priorVotes = row.p ? row.p[0] + row.p[1] : 0;
-        const pvi = priorVotes ? .75 * (demShare - national24) + .25 * (row.p[1] / priorVotes - national20) : null;
+        const pvi = lean(row);
         const counts = partyIds.map(() => 0);
         if (dem >= 0) counts[dem] = row.D;
         if (rep >= 0) counts[rep] = row.R;
@@ -137,6 +145,18 @@ const CountySwing = (() => {
       });
     });
     return projected;
+  }
+
+  // Black or white lettering for a fill made by marginShade (a hex colour, or one mixed with another).
+  function inkOn(fill) {
+    const channels = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+    const mixed = fill.match(/(#[0-9a-f]{6}) (\d+)%, (white|#[0-9a-f]{6})/i);
+    let color = /^#[0-9a-f]{6}$/i.test(fill) ? channels(fill) : null;
+    if (mixed) {
+      const from = channels(mixed[1]), to = channels(mixed[3] === "white" ? "#ffffff" : mixed[3]), share = mixed[2] / 100;
+      color = from.map((value, i) => value * share + to[i] * (1 - share));
+    }
+    return color && (color[0] * 299 + color[1] * 587 + color[2] * 114) / 1000 < 110 ? "#fff" : "#000";
   }
 
   function rewind(feature) {
@@ -187,20 +207,22 @@ const CountySwing = (() => {
   }
 
   function render(container, options) {
-    const { states, parties, saved, onApply, onStateChange, onCountyChange, onModeChange, onColorChange, projectOutcome, year, esc } = options;
+    const { states, parties, saved, onApply, onStateChange, onCountyChange, onModeChange, onColorChange, onLayerChange, buildStateMap, projectOutcome, year, esc } = options;
     const includedStates = new Set(states.map(([,abbr])=>abbr));
     let national = options.mode !== "state";
-    let selectedCounty = options.county;
+    let layer = options.layer;
+    const showingStates = () => national && layer === "states";
+    let selectedCounty = options.county; // a county id, or a state abbreviation on the states layer
     let projectedById = new Map(), votingAge = {};
     const integer = new Intl.NumberFormat("en-US");
     let current = options.state || states[0]?.[1];
     const regionKey = () => national ? "US" : current;
     const scopeName = () => national ? "nationwide" : "statewide";
-    const countyName = row => national ? `${row.name}, ${row.state}` : row.name;
+    const countyName = row => row.isState ? row.name : national ? `${row.name}, ${row.state}` : row.name;
     let orderedRows = [], tableLimit = 75;
     const drafts = new Map();
     const partyIds = parties.map(party => party.id);
-    let source, rows = [], baseline = [], targets = [], locks = [], paths = [], loadId = 0;
+    let source, rows = [], baseline = [], targets = [], locks = [], paths = [], mapId = 0;
 
     container.innerHTML = `
       <h3>County swing editor</h3>
@@ -230,6 +252,10 @@ const CountySwing = (() => {
         <div class="county-ev-preview" data-ev-preview aria-live="polite"></div>
       </div>
       <div class="county-controls county-color-controls">
+        <div class="view-toggle" role="group" aria-label="Map detail" data-layer-control>
+          <button type="button" class="view-toggle-btn" data-layer="counties">Counties</button>
+          <button type="button" class="view-toggle-btn" data-layer="states">States</button>
+        </div>
         <label>Map colors <select data-field="colors">
           <option value="scenario">Scenario margin</option>
           <option value="actual">Actual ${year} margin</option>
@@ -243,7 +269,7 @@ const CountySwing = (() => {
         <section class="county-details" aria-label="Selected county results"></section>
       </div>
       <div class="county-legend" aria-label="County map color legend"></div>
-      <label class="county-search">Find a county <input type="search" data-field="search" placeholder="County name or state abbreviation"></label>
+      <label class="county-search"><span data-search-label>Find a county</span> <input type="search" data-field="search" placeholder="County name or state abbreviation"></label>
       <div class="county-table"></div>
       <button type="button" class="scenario-btn county-more" hidden>Show more counties</button>
       <details><summary>How the swing works</summary>
@@ -262,8 +288,20 @@ const CountySwing = (() => {
     const visual = container.querySelector(".county-visual");
     const stateControl = container.querySelector("[data-state-control]");
     const modeButtons = Array.from(container.querySelectorAll("[data-mode]"));
+    const layerControl = container.querySelector("[data-layer-control]");
+    const layerButtons = Array.from(container.querySelectorAll("[data-layer]"));
+    const searchLabel = container.querySelector("[data-search-label]");
     const renderMode = () => {
       stateControl.hidden = national;
+      layerControl.hidden = !national;
+      for (const button of layerButtons) {
+        const active = button.dataset.layer === layer;
+        button.classList.toggle("active", active);
+        button.setAttribute("aria-pressed", active);
+      }
+      map.classList.toggle("county-states", showingStates());
+      searchLabel.textContent = showingStates() ? "Find a state" : "Find a county";
+      search.placeholder = showingStates() ? "State name" : "County name or state abbreviation";
       visual.classList.toggle("county-national", national);
       for (const button of modeButtons) {
         const active = button.dataset.mode === (national ? "national" : "state");
@@ -289,6 +327,8 @@ const CountySwing = (() => {
       const margin = ranked[0].share - (ranked[1]?.share || 0);
       return { i: margin > 1e-10 ? ranked[0].i : -1, margin };
     };
+    const populationOf = row => row.isState ? row.population : votingAge[row.id];
+    const turnoutOf = row => (row.isState ? row.turnoutVotes : row.votes) / populationOf(row);
     const swatch = (color,label) => `<span><i style="background:${esc(color)}"></i>${label}</span>`;
     const renderLegend = () => {
       const scheme = colors.value;
@@ -311,16 +351,36 @@ const CountySwing = (() => {
         swatch(EMPTY_FILL,scheme === "shift" ? "No change or no returns" : "Tied or no returns");
     };
     const dem = partyIds.indexOf("D"), rep = partyIds.indexOf("R");
+    // District circles only make sense beside projected winners, so the other colour modes drop them.
+    const drawStateMap = () => {
+      const svg = buildStateMap(computeStateWinners(), colors.value === "scenario");
+      svg.setAttribute("role","group");
+      paths = [];
+      for (const shape of svg.querySelectorAll("path[data-state], [data-coast-state]")) {
+        const abbr = shape.dataset.state || shape.dataset.coastState;
+        const row = projectedById.get(abbr);
+        if (!row) continue;
+        if (shape.dataset.state) shape.prepend(document.createElementNS(svg.namespaceURI,"title"));
+        shape.dataset.county = abbr;
+        shape.setAttribute("role","button");
+        shape.setAttribute("tabindex","0");
+        shape.setAttribute("aria-pressed","false");
+        shape.setAttribute("aria-label",row.name);
+        paths.push(shape);
+      }
+      map.replaceChildren(svg);
+    };
     const paintMap = () => {
       const scheme = colors.value;
-      map.querySelector("svg")?.setAttribute("aria-label", `County map: ${colors.selectedOptions[0]?.textContent}`);
+      if (showingStates()) drawStateMap();
+      map.querySelector("svg")?.setAttribute("aria-label", `${showingStates() ? "State" : "County"} map: ${colors.selectedOptions[0]?.textContent}`);
       for (const path of paths) {
         const row = projectedById.get(path.dataset.county);
         let fill = EMPTY_FILL, description = "No returns";
         if (row && scheme === "turnout") {
-          const population = votingAge[row.id];
+          const population = populationOf(row);
           if (population) {
-            const turnout = row.votes / population;
+            const turnout = turnoutOf(row);
             fill = TURNOUT_BANDS.find(([upper])=>turnout < upper)[1];
             description = `Estimated turnout ${percent(turnout)} | ${integer.format(row.votes)} votes`;
           } else description = "No turnout data";
@@ -337,7 +397,14 @@ const CountySwing = (() => {
           description = winner ? `${winner.name} +${(100 * result.margin).toFixed(2)} pp` : "Tied";
           if (!actual) description += ` | ${parties.map((party,i)=>`${party.abbr} ${percent(row.shares[i])}`).join(" / ")}`;
         }
-        if (path.getAttribute("fill") !== fill) path.setAttribute("fill",fill);
+        const shape = path.querySelector("rect") || path;
+        if (shape.getAttribute("fill") !== fill) shape.setAttribute("fill",fill);
+        if (row?.isState) {
+          const labels = path.dataset.state
+            ? row.id === "HI" ? [] : map.querySelectorAll(`[data-label-state="${row.id}"]`) // Hawaii's label is in the ocean
+            : path.querySelectorAll("text");
+          for (const label of labels) label.style.fill = inkOn(fill);
+        }
         path.firstElementChild.textContent = row ? `${countyName(row)} | ${description}` : description;
       }
     };
@@ -358,17 +425,18 @@ const CountySwing = (() => {
     const showDetails = () => {
       const row = projectedById.get(selectedCounty);
       if (!row) {
-        details.innerHTML = `<h4>County results</h4><p class="county-note">Select a county on the map or in the table to see its ${year} vote breakdown.</p>`;
+        const unit = showingStates() ? "state" : "county";
+        details.innerHTML = `<h4>${unit === "state" ? "State" : "County"} results</h4><p class="county-note">Select a ${unit} on the map or in the table to see its ${year} vote breakdown.</p>`;
         return;
       }
-      const population = votingAge[row.id];
+      const population = populationOf(row);
       const actualVotes = roundShares(row.base, row.votes);
       const projectedVotes = roundShares(row.shares, row.votes);
       details.innerHTML = `<p class="county-detail-year">${year} presidential election</p>
         <h4>${esc(countyName(row))}</h4>
         <dl class="county-detail-facts">
           <div><dt>Total votes</dt><dd>${integer.format(row.votes)}</dd></div>
-          <div><dt>Estimated turnout</dt><dd>${population ? percent(row.votes / population) : "Unavailable"}</dd></div>
+          <div><dt>Estimated turnout</dt><dd>${population ? percent(turnoutOf(row)) : "Unavailable"}</dd></div>
         </dl>
         ${population ? `<p class="county-note">Votes divided by ${integer.format(population)} voting-age citizens. <a href="https://www.census.gov/programs-surveys/decennial-census/about/voting-rights/cvap/2020-2024-CVAP.html">Census ACS estimate</a></p>` : ""}
         <div class="county-breakdown"><table><thead><tr><th scope="col">Party</th><th scope="col">Actual</th><th scope="col">Scenario</th></tr></thead><tbody>
@@ -378,13 +446,18 @@ const CountySwing = (() => {
         </tbody></table></div>`;
     };
     const highlightCounty = () => {
-      const previous = map.querySelector(".county-selected");
-      const next = selectedCounty && map.querySelector(`[data-county="${selectedCounty}"]`);
-      if (previous !== next) {
-        previous?.classList.remove("county-selected");
-        previous?.setAttribute("aria-pressed","false");
-        next?.classList.add("county-selected");
-        next?.setAttribute("aria-pressed","true");
+      // A small Northeast state has two shapes: its outline and its box beside the map.
+      const setSelected = (selector, on) => map.querySelectorAll(selector).forEach(shape => {
+        shape.classList.toggle("county-selected",on);
+        shape.setAttribute("aria-pressed",on);
+      });
+      setSelected(".county-selected",false);
+      if (selectedCounty) setSelected(`[data-county="${selectedCounty}"]`,true);
+      const outline = showingStates() && map.querySelector("path.county-selected");
+      if (outline) { // raise it so its neighbours don't cover half of the outline
+        const focused = document.activeElement === outline;
+        outline.parentNode.insertBefore(outline, outline.parentNode.querySelector(".map-labels, circle"));
+        if (focused) outline.focus();
       }
       for (const row of table.querySelectorAll("[data-county-select]")) {
         const selected = row.dataset.countySelect === selectedCounty;
@@ -411,24 +484,47 @@ const CountySwing = (() => {
       const matching = query ? orderedRows.filter(row=>countyName(row).toLowerCase().includes(query) ||
         states.find(([,abbr])=>abbr===row.state)?.[0].toLowerCase().includes(query)) : orderedRows;
       const shown = matching.slice(0,tableLimit);
-      table.innerHTML = shown.length ? `<table><thead><tr><th scope="col">County or district</th>${parties.map(p=>`<th scope="col">${esc(p.abbr)}</th>`).join("")}<th scope="col">Lean</th></tr></thead><tbody>
+      table.innerHTML = shown.length ? `<table><thead><tr><th scope="col">${showingStates() ? "State" : "County or district"}</th>${parties.map(p=>`<th scope="col">${esc(p.abbr)}</th>`).join("")}<th scope="col">Lean</th></tr></thead><tbody>
         ${shown.map(row=>`<tr data-county-select="${row.id}"${row.flipped ? ' class="county-flip"' : ""}><th scope="row"><button type="button" class="county-row-button">${esc(countyName(row))}</button></th>
         ${row.shares.map((share,i)=>`<td title="${year}: ${percent(row.base[i])}">${percent(share)} <small>${signed(share-row.base[i])} pp</small></td>`).join("")}
         <td>${row.pvi === null ? "n/a" : `${row.pvi >= 0 ? "D" : "R"}+${(100 * Math.abs(row.pvi)).toFixed(1)}`}</td></tr>`).join("")}
-        </tbody></table>` : '<p class="county-note">No counties match your search.</p>';
+        </tbody></table>` : '<p class="county-note">Nothing matches your search.</p>';
       more.hidden = shown.length >= matching.length;
       more.textContent = `Show more counties (${shown.length.toLocaleString()} of ${matching.length.toLocaleString()})`;
       highlightCounty();
     };
 
-    const computeStateWinners = () => {
+    let projectedCounties = [];
+    const countiesByState = () => {
       const byState = new Map();
-      for (const row of projectedById.values()) {
+      for (const row of projectedCounties) {
         const stateRows = byState.get(row.state) || [];
         stateRows.push(row);
         byState.set(row.state, stateRows);
       }
-      return Array.from(byState, ([abbr, stateRows]) => {
+      return byState;
+    };
+    // Adds each state's counties into one row of the same shape, so the map, table and details
+    // treat a state just like a county.
+    const stateRowsFrom = () => {
+      const lean = leanAgainstNation(source);
+      const recorded = new Map(Object.values(source.states).map(row => [row.po, row]));
+      return Array.from(countiesByState(), ([abbr, counties]) => {
+        const average = key => counties[0][key].map((_, i) => weightedShare(counties, row => row[key][i]));
+        const counted = counties.filter(row => votingAge[row.id]);
+        return {
+          id: abbr, state: abbr, isState: true,
+          name: states.find(entry => entry[1] === abbr)?.[0] || abbr,
+          votes: sum(counties.map(row => row.votes)),
+          actual: average("actual"), base: average("base"), shares: average("shares"),
+          pvi: lean(recorded.get(abbr)),
+          population: sum(counted.map(row => votingAge[row.id])),
+          turnoutVotes: sum(counted.map(row => row.votes)),
+        };
+      });
+    };
+    const computeStateWinners = () => {
+      return Array.from(countiesByState(), ([abbr, stateRows]) => {
         const shares = partyIds.map((_, i) => weightedShare(stateRows, row => row.shares[i]));
         const zeroParties = partyIds.filter((_, i) => shares[i] <= 1e-10);
         const res = rank(shares);
@@ -439,7 +535,8 @@ const CountySwing = (() => {
     const show = skipNumber => {
       sync(skipNumber);
       if (!rows.length) return;
-      const projected = swing(rows, targets, method.value);
+      projectedCounties = swing(rows, targets, method.value);
+      const projected = showingStates() ? stateRowsFrom() : projectedCounties.slice();
       projectedById = new Map(projected.map(row => [row.id, row]));
       for (const row of projected) {
         row.leader = rank(row.shares);
@@ -448,7 +545,7 @@ const CountySwing = (() => {
       }
       const flips = projected.filter(row=>row.flipped).length;
       const leader = rank(targets.map(value => value / SHARE_UNITS));
-      status.textContent = `Total ${unitsPct(sum(targets))} | ${leader.i < 0 ? `Tie ${scopeName()}` : `${parties[leader.i].name} +${(100 * leader.margin).toFixed(2)} pp ${scopeName()}`} | ${flips} areas change leader`;
+      status.textContent = `Total ${unitsPct(sum(targets))} | ${leader.i < 0 ? `Tie ${scopeName()}` : `${parties[leader.i].name} +${(100 * leader.margin).toFixed(2)} pp ${scopeName()}`} | ${flips} ${showingStates() ? (flips === 1 ? "state changes" : "states change") : "areas change"} leader`;
       if (projectOutcome && evPreview) {
         const winners = computeStateWinners();
         evPreview.innerHTML = projectOutcome(regionKey(), winners) || "";
@@ -464,9 +561,31 @@ const CountySwing = (() => {
       locks: partyIds.filter((_,i)=>locks[i]),
     });
     const rememberDraft = () => { if (rows.length) drafts.set(regionKey(),scenarioSnapshot()); };
-    const loadState = async () => {
-      const id = ++loadId;
-      rows = []; paths = []; projectedById = new Map(); orderedRows = [];
+    // The states layer is drawn by paintMap() instead, from outlines already on the page.
+    const drawCountyMap = async fips => {
+      const id = ++mapId;
+      if (showingStates()) return;
+      try {
+        const {features, height} = await mapPaths(fips);
+        if (id !== mapId || !container.isConnected) return;
+        map.innerHTML = `<svg viewBox="0 0 ${WIDTH} ${height}" role="group" aria-label="Projected county winners by margin">
+          ${features.filter(feature=>feature.d).map(feature=>`<path data-county="${feature.id}" d="${feature.d}"><title></title></path>`).join("")}</svg>`;
+        paths = Array.from(map.querySelectorAll("[data-county]"));
+        for (const path of paths) {
+          const row = projectedById.get(path.dataset.county);
+          if (!row) continue;
+          path.setAttribute("role","button");
+          path.setAttribute("tabindex",national ? "-1" : "0");
+          path.setAttribute("aria-pressed","false");
+          path.setAttribute("aria-label",countyName(row));
+        }
+        show();
+      } catch {
+        if (id === mapId && container.isConnected) map.textContent = "Map boundaries could not load. County results are available below.";
+      }
+    };
+    const loadState = () => {
+      rows = []; paths = []; projectedCounties = []; projectedById = new Map(); orderedRows = [];
       tableLimit = 75;
       search.value = "";
       search.disabled = true;
@@ -494,24 +613,7 @@ const CountySwing = (() => {
       method.value = scenario?.method || "uniform";
       apply.disabled = reset.disabled = search.disabled = false;
       show();
-      try {
-        const {features, height} = await mapPaths(region.fips);
-        if (id !== loadId || !container.isConnected) return;
-        map.innerHTML = `<svg viewBox="0 0 ${WIDTH} ${height}" role="group" aria-label="Projected county winners by margin">
-          ${features.filter(feature=>feature.d).map(feature=>`<path data-county="${feature.id}" d="${feature.d}"><title></title></path>`).join("")}</svg>`;
-        paths = Array.from(map.querySelectorAll("[data-county]"));
-        for (const path of paths) {
-          const row = projectedById.get(path.dataset.county);
-          if (!row) continue;
-          path.setAttribute("role","button");
-          path.setAttribute("tabindex",national ? "-1" : "0");
-          path.setAttribute("aria-pressed","false");
-          path.setAttribute("aria-label",countyName(row));
-        }
-        show();
-      } catch {
-        if (id === loadId && container.isConnected) map.textContent = "Map boundaries could not load. County results are available below.";
-      }
+      drawCountyMap(region.fips);
     };
     controls.forEach(({slider,number,lock}, i) => {
       let dragStart, numberStart;
@@ -547,11 +649,25 @@ const CountySwing = (() => {
       const nextNational = button.dataset.mode === "national";
       if (national === nextNational) return;
       rememberDraft();
+      if (layer === "states") clearSelection(); // the two modes would read the selection differently
       national = nextNational;
       onModeChange(national ? "national" : "state");
       renderMode();
       apply.textContent = national ? "Apply nationwide scenario" : "Apply state to presidential map";
       if (source) loadState();
+    });
+    for (const button of layerButtons) button.addEventListener("click", ()=>{
+      if (layer === button.dataset.layer) return;
+      layer = button.dataset.layer;
+      onLayerChange(layer);
+      clearSelection();
+      tableLimit = 75;
+      search.value = "";
+      paths = [];
+      map.textContent = "";
+      renderMode();
+      show();
+      if (rows.length) drawCountyMap("US");
     });
     state.addEventListener("change", ()=>{
       rememberDraft();
@@ -566,6 +682,7 @@ const CountySwing = (() => {
       onColorChange(colors.value);
       renderLegend();
       paintMap();
+      highlightCounty();
     });
     reset.addEventListener("click", ()=>{ targets = baseline.slice(); locks = partyIds.map(()=>false); show(); });
     apply.addEventListener("click", ()=>{
@@ -585,6 +702,7 @@ const CountySwing = (() => {
     turnoutRequest.then(data=>{
       if (!container.isConnected) return;
       votingAge = data;
+      if (showingStates()) { show(); return; } // state rows carry their own turnout totals
       showDetails();
       if (colors.value === "turnout") paintMap();
     });
