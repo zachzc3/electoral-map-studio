@@ -102,8 +102,8 @@ const LABEL_POS = {
 const SPLIT_INSET = {
   "ME-1": {cx:907, cy:122, r:12},
   "ME-2": {cx:889, cy:58, r:12},
-  "NE-1": {cx:462, cy:206, r:12},
-  "NE-2": {cx:456, cy:234, r:14},
+  "NE-1": {cx:447, cy:211, r:12},
+  "NE-2": {cx:463, cy:239, r:12},
   "NE-3": {cx:382, cy:214, r:12},
 };
 const COAST_CALLOUTS = ["VT", "NH", "MA", "RI", "CT", "NJ", "DE", "MD", "DC"];
@@ -1243,6 +1243,9 @@ function buildMapSvg(handlers, exportColors){
     }
     svg.appendChild(path);
   });
+  // Draw the selected state last so its neighbours don't cover half of the outline.
+  const selectedPath = svg.querySelector("path.selected");
+  if(selectedPath) svg.appendChild(selectedPath);
 
   // Each interior label stacks the state abbreviation above its electoral votes.
   const labelLayer = document.createElementNS(SVG_NS,"g");
@@ -2031,6 +2034,16 @@ document.addEventListener("keydown", e=>{
     const p = parties[Number(k)-1];
     if(p){ brushMode=p.id; renderPresidentCenter(); }
   }
+});
+// Clicking empty space (the ocean or the page around the map) deselects the state. Presses on
+// a state, a control or the detail panel don't count, nor does a drag that started on one.
+const KEEPS_SELECTION = "#sideRight, .usmap path, .usmap circle, [data-coast-state], button, a, input, select, textarea, label, summary, [role=button]";
+const keepsSelection = e => e.composedPath().some(n=>n instanceof Element && n.matches(KEEPS_SELECTION));
+let pressedEmptySpace = false;
+document.addEventListener("pointerdown", e=>{ pressedEmptySpace = !keepsSelection(e); }, true);
+document.addEventListener("click", e=>{
+  if(!pressedEmptySpace || !selectedState || activeTab!=="president" || keepsSelection(e)) return;
+  selectedState = null; renderAll();
 });
 window.addEventListener("hashchange", loadFromHash);
 window.addEventListener("scroll", hideMapTooltip, true);
