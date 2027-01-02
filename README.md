@@ -67,8 +67,9 @@ a fictional future election, an alternate-history "what if," or just a personal 
 - House delegation majorities: party control of each delegation as seated in January 2025
   (119th Congress).
 - 1964 to 2020 tickets, home states, turnout, and national popular votes in the Wikipedia view: published
-  national figures, originally compiled for Alternate American Elections. Earlier years have no running
-  mates, home states, or turnout filled in.
+  national figures, originally compiled for Alternate American Elections.
+- 1804 to 1960 tickets, home states, dates, turnout, and national popular votes: Wikipedia's article on each
+  election (January 2027), checked against its results tables and this site's electoral votes.
 - Portraits: Library of Congress, out of copyright or with no known restrictions.
 - State shapes: [Blank US Map (states only)](https://commons.wikimedia.org/wiki/File:Blank_US_Map_(states_only).svg),
   public domain, via Wikimedia Commons.
@@ -89,5 +90,5 @@ file server (e.g. `python -m http.server`).
 | `county_swing.js` | 2024 county-level swing simulator |
 | `county_cvap_2024.json` | 2020–2024 Census ACS county citizen voting-age population estimates |
 | `historical_elections.js` | Historical presidential election baselines |
-| `election_details.js` | Tickets, turnout, and popular votes for the Wikipedia view, 1964–2020 |
+| `election_details.js` | Tickets, turnout, and popular votes for the Wikipedia view, 1804–2020 |
 | `portraits.js`, `portraits/` | Candidate portraits for the Wikipedia view |

@@ -219,12 +219,13 @@ function addElectionDetails(year) {
   const details = ELECTION_DETAILS[year];
   if (!details) return;
   for (const {party, nominee, runningMate, homeState, popularVotes, color} of details.c) {
-    let p = parties.find(x=>x.name === party);
+    const same = parties.filter(x=>x.name === party);
+    let p = same.length > 1 ? same.find(x=>surname(x.nominee) === surname(nominee)) : same[0];
     if (!p) parties.push(p = {id: `historical-${parties.length}`, name: party, color});
-    Object.assign(p, {nominee, runningMate, homeState, popularVotes, abbr: nominee.split(" ").at(-1).slice(0, 3).toUpperCase()});
+    Object.assign(p, {nominee, runningMate, homeState, popularVotes, abbr: surname(nominee).slice(0, 3).toUpperCase()});
   }
   Object.assign(electionMeta, {date: details.date, turnoutPct: details.turnout, otherVotes: details.other,
-    priorNominee: details.prior[0], priorParty: parties.find(p=>p.name === details.prior[1])?.id});
+    priorNominee: details.prior[0], priorParty: parties.find(p=>p.name === details.prior[1])?.id, priorPartyName: details.prior[1]});
 }
 
 function loadElectionYear(year) {
@@ -243,7 +244,7 @@ function loadElectionYear(year) {
   const [candidates, states] = HISTORICAL_ELECTIONS[year];
   parties = candidates.map(([nominee, name, color, popularVotes], i) => ({
     id: `historical-${i}`, name, color, nominee, runningMate: "", homeState: "", popularVotes: popularVotes ?? null,
-    abbr: nominee.split(" ").at(-1).slice(0, 3).toUpperCase()
+    abbr: surname(nominee).slice(0, 3).toUpperCase()
   }));
   electionMeta = {title: `${year} United States presidential election`};
   addElectionDetails(year);
@@ -1663,7 +1664,7 @@ function wireEditable(node){
 }
 
 function surname(name){
-  const w = String(name||"").trim().split(/\s+/).filter(x=>!/^(jr|sr|ii|iii|iv)\.?$/i.test(x));
+  const w = String(name||"").trim().split(/\s+/).filter(x=>!/^(jr|sr|i|ii|iii|iv)\.?$/i.test(x));
   return w[w.length-1] || "";
 }
 function ticketOf(p){ return [surname(p.nominee), surname(p.runningMate)].filter(Boolean).join("/") || "the "+p.name+" ticket"; }
@@ -1765,7 +1766,7 @@ function presidentBox(){
     title: editable("","title",electionMeta.title,"Election title"), date: editable("","date",electionMeta.date,"Date"),
     prev: year && year-4, next: year && year+4, meta, cands, rows, nameOf:p=>p.nominee,
     svg: buildMapSvg(wireStateHandlers), caption,
-    foot: [["President before election", `<span class="lk">${editable("","priorNominee",electionMeta.priorNominee,"Add name")}</span>`, prior?partyLink(prior):""], elected]
+    foot: [["President before election", `<span class="lk">${editable("","priorNominee",electionMeta.priorNominee,"Add name")}</span>`, prior ? partyLink(prior) : electionMeta.priorPartyName ? `<span class="lk">${esc(electionMeta.priorPartyName)}</span>` : ""], elected]
   });
 }
 
