@@ -11,7 +11,7 @@ a fictional future election, an alternate-history "what if," or just a personal 
 - **Election year** loads a historical presidential baseline from 1804 through 2024.
   Vote allocations, candidates, split results, and votes that were not counted can all
   be edited. Modern state outlines are used as a reference. The congressional simulators
-  are available in 2024 mode. Save a named scenario before switching years to revisit it later.
+  are available for 2024 and 2028. Save a named scenario before switching years to revisit it later.
 
 - **President tab** — real US state shapes (not a cartogram) seeded with certified 2024
   margin tiers (Safe / Likely / Lean / Tilt) and a one-click toggle to flat Safe colors.
@@ -20,9 +20,13 @@ a fictional future election, an alternate-history "what if," or just a personal 
   winner directly). Desktop shortcuts: `C` cycle, `1`–`6` party paint, `X` clear, `D` details,
   right-click clears, double-click opens details; hover tooltips show state margins; on phones,
   long-press opens details and small East Coast states get tappable pills below the map
-- **Wikipedia-style map** — the default look: one flat color per winner on white, black labels,
-  and a caption. "Show margin shading" switches to the tier colors. Used by the map, the Summary
-  infobox, and the saved image
+- **Wikipedia view** — the current map as a Wikipedia-style election box with portraits, tickets,
+  popular vote, and a results-by-state table. Click any name, number, or photo in the box to change
+  it, paint the map inside it, or save the box as a PNG. The House and Senate tabs have one too.
+  `?view=wikipedia` links straight to it
+- **Flat map colors** — the default look: one color per winner on white, black labels, and a caption.
+  "Show margin shading" switches to the tier colors. Used by the map, the Wikipedia view, and saved images
+- **Blank 2028 map** — today's electoral votes with nobody ahead
 - **Counties view** — 2024 nationwide and per-state county swing simulator (Uniform and
   PVI-weighted swings, actual/shift/turnout palettes, Census CVAP turnout estimates, live
   projected electoral vote readout, and one-click apply to the presidential map)
@@ -30,7 +34,7 @@ a fictional future election, an alternate-history "what if," or just a personal 
 - **Live result** — declares the winner, a 269-269 tie, or a contingent election; shows the
   fewest states the runner-up needs to flip, the fewest flips that deny the leader a majority,
   and battleground chips (expandable to all non-Safe states)
-- **Fully custom parties** — up to 6 in 2024 and 12 in historical mode, each with its own name, abbreviation, and color
+- **Fully custom parties** — up to 6 in 2024 and 2028 and 12 in historical mode, each with its own name, abbreviation, and color
 - **Safe / Likely / Lean / Tilt** confidence grading per state, like a real forecast map
 - **Maine & Nebraska congressional-district splits** modeled as their own 1-EV chips,
   alongside each state's 2 at-large votes
@@ -62,6 +66,10 @@ a fictional future election, an alternate-history "what if," or just a personal 
   Senate party control: verified against public certified results.
 - House delegation majorities: party control of each delegation as seated in January 2025
   (119th Congress).
+- 1964 to 2020 tickets, home states, turnout, and national popular votes in the Wikipedia view: published
+  national figures, originally compiled for Alternate American Elections. Earlier years have no running
+  mates, home states, or turnout filled in.
+- Portraits: Library of Congress, out of copyright or with no known restrictions.
 - State shapes: [Blank US Map (states only)](https://commons.wikimedia.org/wiki/File:Blank_US_Map_(states_only).svg),
   public domain, via Wikimedia Commons.
 
@@ -81,3 +89,5 @@ file server (e.g. `python -m http.server`).
 | `county_swing.js` | 2024 county-level swing simulator |
 | `county_cvap_2024.json` | 2020–2024 Census ACS county citizen voting-age population estimates |
 | `historical_elections.js` | Historical presidential election baselines |
+| `election_details.js` | Tickets, turnout, and popular votes for the Wikipedia view, 1964–2020 |
+| `portraits.js`, `portraits/` | Candidate portraits for the Wikipedia view |

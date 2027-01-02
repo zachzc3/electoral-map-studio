@@ -128,13 +128,20 @@ const DEFAULT_ELECTION_META = {
   title: "2024 United States presidential election",
   date: "November 5, 2024",
   turnoutPct: 64.3,
+  otherVotes: 2918109, // everyone outside the box, so percentages are shares of all votes cast
   priorNominee: "Joe Biden",
   priorParty: "D"
 };
+const BLANK_YEAR = 2028; // the next election: today's electoral votes, nobody has won anything
+const canLoad = year => year === 2024 || year === BLANK_YEAR || !!HISTORICAL_ELECTIONS[year];
+const isModern = () => electionYear >= 2024; // today's states, parties, and Congress apply
 let electionYear = 2024;
 let parties = structuredClone(DEFAULT_PARTIES);
 let electionMeta = { ...DEFAULT_ELECTION_META };
-let presidentView = "map";
+// ?view=wikipedia opens straight into the Wikipedia view
+const startInWiki = new URLSearchParams(location.search).get("view") === "wikipedia";
+let presidentView = startInWiki ? "wiki" : "map"; // "map" | "wiki" | "evedit" | "counties"
+let congressView = startInWiki ? "wiki" : "seats"; // House and Senate tabs: "seats" | "wiki"
 let countyState = "AZ";
 let countyMode = "national";
 let countyColors = "scenario";
@@ -207,18 +214,39 @@ function historicalDistricts(year, abbr, votes) {
   return {atLargeEv: 2, districts};
 }
 
+// Fills in running mates, home states, turnout, and so on for the years election_details.js covers.
+function addElectionDetails(year) {
+  const details = ELECTION_DETAILS[year];
+  if (!details) return;
+  for (const {party, nominee, runningMate, homeState, popularVotes, color} of details.c) {
+    let p = parties.find(x=>x.name === party);
+    if (!p) parties.push(p = {id: `historical-${parties.length}`, name: party, color});
+    Object.assign(p, {nominee, runningMate, homeState, popularVotes, abbr: nominee.split(" ").at(-1).slice(0, 3).toUpperCase()});
+  }
+  Object.assign(electionMeta, {date: details.date, turnoutPct: details.turnout, otherVotes: details.other,
+    priorNominee: details.prior[0], priorParty: parties.find(p=>p.name === details.prior[1])?.id});
+}
+
 function loadElectionYear(year) {
   initDefaults();
   selectedState = null;
   brushMode = "cycle";
   if (year === 2024) return;
   electionYear = year;
+  if (year === BLANK_YEAR) {
+    parties.forEach(p=>Object.assign(p, {nominee:"", runningMate:"", homeState:"", popularVotes:null}));
+    electionMeta = {title: `${year} United States presidential election`, date: "November 7, 2028", priorNominee: "Donald Trump", priorParty: "R"};
+    assignments = {};
+    Object.values(districtStates).forEach(split=>split.districts.forEach(d=>{ d.winner = null; }));
+    return;
+  }
   const [candidates, states] = HISTORICAL_ELECTIONS[year];
   parties = candidates.map(([nominee, name, color, popularVotes], i) => ({
     id: `historical-${i}`, name, color, nominee, runningMate: "", homeState: "", popularVotes: popularVotes ?? null,
     abbr: nominee.split(" ").at(-1).slice(0, 3).toUpperCase()
   }));
   electionMeta = {title: `${year} United States presidential election`};
+  addElectionDetails(year);
   assignments = {};
   districtStates = {};
   for (const [, abbr] of STATES) {
@@ -263,6 +291,9 @@ function applyData(d){
     if(p.runningMate==null) p.runningMate="";
     if(p.homeState==null) p.homeState="";
     if(p.popularVotes===undefined) p.popularVotes=null;
+    // shared links are other people's data: only let real colours and embedded images through
+    if(!/^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(p.color)) p.color="#8b7ab8";
+    if(p.photo && !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/=]+$/.test(p.photo)) delete p.photo;
   });
   countyScenarios = d.countyScenarios || {};
   if (!d.countyDistrictVoteVersion) {
@@ -273,8 +304,13 @@ function applyData(d){
       if (!zeroParties.includes(winner)) replaceZeroShareDistrictWinners(abbr,winner,zeroParties);
     }
   }
-  electionYear = HISTORICAL_ELECTIONS[d.electionYear] ? Number(d.electionYear) : 2024;
+  // Maps made in the Alternate American Elections copy of this tool kept the year in electionMeta
+  const year = Number(d.electionYear ?? d.electionMeta?.year);
+  electionYear = canLoad(year) ? year : 2024;
   electionMeta = Object.assign({}, electionYear === 2024 ? DEFAULT_ELECTION_META : {}, d.electionMeta||{});
+  // maps saved before "other votes" existed: only assume the real 2024 figure if the rest is real too
+  if(electionYear === 2024 && d.electionMeta?.otherVotes === undefined
+    && !(parties.some(p=>p.popularVotes===77302580) && parties.some(p=>p.popularVotes===75017613))) electionMeta.otherVotes = null;
   if(brushMode!=="cycle" && brushMode!=="clear" && brushMode!=="details" && !partyOf(brushMode)) brushMode="cycle";
 }
 function loadSaved(){
@@ -396,7 +432,7 @@ function appendDrawerHeader(wrap, title){
 function renderPartyManager(){
   const el = document.createElement("div");
   el.className = "card";
-  const limit = electionYear === 2024 ? 6 : 12;
+  const limit = isModern() ? 6 : 12;
   el.innerHTML = `<h3>Parties (${parties.length}/${limit})</h3>`;
   parties.forEach(p=>{
     const row = document.createElement("div"); row.className="party-row";
@@ -488,7 +524,9 @@ function renderScenarios(){
 function b64url(bytes){ let s=""; bytes.forEach(b=>s+=String.fromCharCode(b)); return btoa(s).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,""); }
 function unb64url(str){ const s=atob(str.replace(/-/g,"+").replace(/_/g,"/")); return Uint8Array.from(s, c=>c.charCodeAt(0)); }
 async function encodeShare(){
-  const raw = new TextEncoder().encode(serial());
+  const d = snapshot();
+  d.parties = d.parties.map(({photo, ...rest})=>rest); // photos would make the link enormous
+  const raw = new TextEncoder().encode(JSON.stringify(d));
   if(window.CompressionStream){
     const stream = new Blob([raw]).stream().pipeThrough(new CompressionStream("deflate-raw"));
     return "z"+b64url(new Uint8Array(await new Response(stream).arrayBuffer()));
@@ -507,7 +545,7 @@ async function shareLink(){
   let url;
   try{ url = location.href.split("#")[0] + "#m=" + await encodeShare(); }
   catch(e){ toast("Couldn't build a link in this browser."); return; }
-  try{ await navigator.clipboard.writeText(url); toast("Link copied. Anyone who opens it sees this exact map."); }
+  try{ await navigator.clipboard.writeText(url); toast(parties.some(p=>p.photo) ? "Link copied. Anyone who opens it sees this map, without your uploaded photos." : "Link copied. Anyone who opens it sees this exact map."); }
   catch(e){ showLinkBox(url); }
 }
 function showLinkBox(url){
@@ -530,11 +568,56 @@ async function loadFromHash(){
 }
 
 /* ============================== IMAGE EXPORT ============================== */
+function exportColors(){
+  const cs = getComputedStyle(document.documentElement);
+  const v = n => cs.getPropertyValue(n).trim();
+  return mapStyle === "wiki" ? WIKI_COLORS : {empty:v("--map-empty"), ink:v("--ink"), muted:v("--muted-2"), bg:v("--bg"), sub:v("--muted")};
+}
+function saveBlob(blob, suffix){
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = (electionMeta.title||"electoral-map").replace(/[^a-z0-9]+/gi,"-").replace(/^-|-$/g,"").toLowerCase()+suffix+".png";
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href), 4000);
+}
+// The election box as a PNG: a cleaned-up copy of the on-screen box, drawn through an SVG.
+async function downloadBox(){
+  try{
+    const live = document.querySelector(".infobox");
+    const W = 400, SCALE = 3;
+    const box = live.cloneNode(true);
+    box.style.cssText = `width:${W}px;max-width:none;margin:0`;
+    if(activeTab==="president") box.querySelector(".infobox-map").replaceChildren(buildMapSvg(null, exportColors())); // colours baked in
+    box.querySelectorAll("tr.cand-row").forEach(tr=>{ if([...tr.querySelectorAll("td")].every(td=>!td.textContent.trim())) tr.remove(); });
+    box.querySelectorAll(".ed").forEach(e=>{ if(!e.textContent.trim()) e.textContent = e.closest("td.cand") ? "—" : ""; e.removeAttribute("contenteditable"); });
+    await Promise.all([...box.querySelectorAll("img")].map(async i=>{
+      if(i.src.startsWith("data:")) return;
+      const blob = await (await fetch(i.src)).blob();
+      i.src = await new Promise(res=>{ const r=new FileReader(); r.onload=()=>res(r.result); r.readAsDataURL(blob); });
+    }));
+    const cs = getComputedStyle(live);
+    const vars = ["--ink","--muted","--box","--box-line","--link","--map-empty"].map(n=>`${n}:${cs.getPropertyValue(n)}`).join(";");
+    const css = [...document.styleSheets].flatMap(sh=>{ try{ return [...sh.cssRules]; }catch(e){ return []; } })
+      .filter(r=>r.selectorText && r.selectorText.includes(".infobox")).map(r=>r.cssText).join("\n");
+    const xml = new XMLSerializer().serializeToString(box);
+    const inner = `<div xmlns="http://www.w3.org/1999/xhtml" style="${vars}"><style>*{box-sizing:border-box}${css.replace(/&/g,"&amp;").replace(/</g,"&lt;")}</style>${xml}</div>`;
+    // measured in a shadow root, where only the exported styles apply, so the height matches the picture
+    const holder = el("div"); holder.style.cssText = `all:initial;position:absolute;left:-9999px;top:0;width:${W}px`;
+    holder.attachShadow({mode:"open"}).innerHTML = inner;
+    document.body.appendChild(holder);
+    const H = Math.ceil(holder.getBoundingClientRect().height);
+    holder.remove();
+    const svg = `<svg xmlns="${SVG_NS}" width="${W*SCALE}" height="${H*SCALE}" viewBox="0 0 ${W} ${H}"><foreignObject width="${W}" height="${H}">${inner}</foreignObject></svg>`;
+    const img = new Image();
+    await new Promise((res,rej)=>{ img.onload=res; img.onerror=rej; img.src="data:image/svg+xml;charset=utf-8,"+encodeURIComponent(svg); });
+    const cv = document.createElement("canvas"); cv.width=W*SCALE; cv.height=H*SCALE;
+    cv.getContext("2d").drawImage(img,0,0);
+    cv.toBlob(b=>b ? saveBlob(b,"-box") : toast("Couldn't create the image."), "image/png");
+  }catch(e){ toast("Couldn't create the image in this browser."); }
+}
 async function downloadPng(){
   try{
-    const cs = getComputedStyle(document.documentElement);
-    const v = n => cs.getPropertyValue(n).trim();
-    const colors = mapStyle === "wiki" ? WIKI_COLORS : {empty:v("--map-empty"), ink:v("--ink"), muted:v("--muted-2"), bg:v("--bg"), sub:v("--muted")};
+    const colors = exportColors();
     const svg = buildMapSvg(null, colors);
     const MW = 2040, MH = Math.round(MW*593/1020);
     svg.setAttribute("xmlns", SVG_NS); svg.setAttribute("width", MW); svg.setAttribute("height", MH);
@@ -574,16 +657,12 @@ async function downloadPng(){
 
     cv.toBlob(blob=>{
       if(!blob){ toast("Couldn't create the image."); return; }
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
-      a.download = (electionMeta.title||"electoral-map").replace(/[^a-z0-9]+/gi,"-").replace(/^-|-$/g,"").toLowerCase()+".png";
-      document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(()=>URL.revokeObjectURL(a.href), 4000);
+      saveBlob(blob,"");
     }, "image/png");
   }catch(e){ toast("Couldn't create the image in this browser."); }
 }
 
-// Optional per-party/global fields that only matter for the Wikipedia-style Summary view —
+// Optional per-party/global fields that only matter for the Wikipedia view —
 // left blank they simply don't appear there, and the map/tallies work fine without them.
 function renderCandidateDetails(){
   const card = document.createElement("details");
@@ -593,7 +672,7 @@ function renderCandidateDetails(){
   card.addEventListener("toggle", ()=>{ candidateDetailsOpen = card.open; });
 
   const sum = document.createElement("summary");
-  sum.innerHTML = `<span>Candidate Details <span class="summary-sub">(Summary view)</span></span><span class="chevron" aria-hidden="true">▸</span>`;
+  sum.innerHTML = `<span>Candidate Details <span class="summary-sub">(Wikipedia view)</span></span><span class="chevron" aria-hidden="true">▸</span>`;
   card.appendChild(sum);
 
   const body = document.createElement("div");
@@ -615,6 +694,8 @@ function renderCandidateDetails(){
   mkField("Election title", electionMeta.title, v=>electionMeta.title=v);
   mkField("Date", electionMeta.date, v=>electionMeta.date=v);
   mkField("Turnout %", electionMeta.turnoutPct, v=>electionMeta.turnoutPct=v, "number");
+  mkField("Turnout change (points)", electionMeta.turnoutChange, v=>electionMeta.turnoutChange=v, "number");
+  mkField("Votes for other candidates", electionMeta.otherVotes, v=>electionMeta.otherVotes=v, "number");
 
   parties.forEach(p=>{
     const hd = document.createElement("div");
@@ -625,6 +706,14 @@ function renderCandidateDetails(){
     mkField("Running mate", p.runningMate, v=>p.runningMate=v);
     mkField("Home state", p.homeState, v=>p.homeState=v);
     mkField("Popular votes", p.popularVotes, v=>p.popularVotes=v, "number");
+    const photoRow = el("div");
+    const upload = el("button","link-btn", p.photo ? "Change photo" : "Upload photo");
+    upload.addEventListener("click", ()=>pickPhoto(p)); photoRow.appendChild(upload);
+    if(p.photo){
+      const remove = el("button","link-btn","Remove photo"); remove.style.marginLeft="14px";
+      remove.addEventListener("click", ()=>{ delete p.photo; save(); renderAll(); }); photoRow.appendChild(remove);
+    }
+    body.appendChild(photoRow);
   });
 
   mkField("Prior winner's name", electionMeta.priorNominee, v=>electionMeta.priorNominee=v);
@@ -718,7 +807,7 @@ function renderPresidentLeft(){
   wrap.appendChild(renderPartyManager());
   wrap.appendChild(renderCandidateDetails());
   const reset = document.createElement("button");
-  reset.className="reset-btn"; reset.textContent=`Reset to Real ${electionYear} Result`;
+  reset.className="reset-btn"; reset.textContent = electionYear === BLANK_YEAR ? `Clear the ${electionYear} map` : `Reset to Real ${electionYear} Result`;
   reset.addEventListener("click", ()=>{
     if(electionYear === 2024){
       STATES.forEach(([name, abbr, ev, seats, winner])=>{
@@ -816,12 +905,17 @@ function projectCountyOutcome(region, winners){
   ).join("");
 }
 
+// Keeps the address in step with the view, so a copied or shared link opens the same one.
+function rememberView(){
+  const wiki = (activeTab === "president" ? presidentView : congressView) === "wiki";
+  history.replaceState(null, "", location.pathname + (wiki ? "?view=wikipedia" : "") + location.hash);
+}
 function renderPresidentCenter(){
   const c = document.getElementById("center"); c.innerHTML="";
   const yearControl = document.createElement("label");
   yearControl.className = "election-year";
-  yearControl.innerHTML = `Year <select aria-label="Election year">${[2024, ...Object.keys(HISTORICAL_ELECTIONS).map(Number).reverse()]
-    .map(year=>`<option value="${year}"${year === electionYear ? " selected" : ""}>${year}</option>`).join("")}</select>`;
+  yearControl.innerHTML = `Year <select aria-label="Election year">${[BLANK_YEAR, 2024, ...Object.keys(HISTORICAL_ELECTIONS).map(Number).reverse()]
+    .map(year=>`<option value="${year}"${year === electionYear ? " selected" : ""}>${year}${year === BLANK_YEAR ? " (blank)" : ""}</option>`).join("")}</select>`;
   yearControl.querySelector("select").addEventListener("change", e=>{
     loadElectionYear(Number(e.target.value));
     save(); renderAll();
@@ -852,18 +946,18 @@ function renderPresidentCenter(){
 
   const toggle = document.createElement("div"); toggle.className="view-toggle";
   if(electionYear !== 2024 && presidentView === "counties") presidentView = "map";
-  const views = [["map","Map"],["summary","Summary"],["evedit",'<span class="hide-xs">Adjust </span>EVs']];
+  const views = [["map","Map"],["wiki","Wikipedia"],["evedit",'<span class="hide-xs">Adjust </span>EVs']];
   if(electionYear === 2024) views.push(["counties","Counties"]);
   views.forEach(([id,labelHtml])=>{
     const b = document.createElement("button");
     b.className="view-toggle-btn"+(presidentView===id?" active":"");
     b.innerHTML = labelHtml;
-    b.addEventListener("click", ()=>{ presidentView=id; renderAll(); });
+    b.addEventListener("click", ()=>{ presidentView=id; rememberView(); renderAll(); });
     toggle.appendChild(b);
   });
   c.appendChild(toggle);
 
-  if(presidentView==="summary"){ renderSummaryView(c); return; }
+  if(presidentView==="wiki"){ renderWikiView(c); return; }
   if(presidentView==="evedit"){ renderEvEditorView(c); return; }
   if(presidentView==="counties"){
     const panel = document.createElement("section");
@@ -1051,7 +1145,7 @@ function renderToolbar(){
   mk("details","Details",null,"Tap a state to edit it (Shortcut: D)");
 
   tools.appendChild(el("span","tool-spacer"));
-  const styleBtn = el("button","margin-preset-btn map-style-btn", mapStyle === "wiki" ? "Show margin shading" : "Wikipedia style");
+  const styleBtn = el("button","margin-preset-btn map-style-btn", mapStyle === "wiki" ? "Show margin shading" : "Hide margin shading");
   styleBtn.title = mapStyle === "wiki" ? "Shade states by Safe/Likely/Lean/Tilt and show the tier tools" : "One flat colour per winner, like Wikipedia's maps";
   styleBtn.addEventListener("click", ()=>{
     setMapStyle(mapStyle === "wiki" ? "tiers" : "wiki");
@@ -1180,21 +1274,21 @@ function districtInsets(abbr){
 function mapLabelVotes(abbr){
   return evOf(abbr) - districtInsets(abbr).reduce((sum,d)=>sum+d.ev,0);
 }
-function buildCoastCallout(abbr, index, handlers, exportColors){
+function buildCoastCallout(abbr, index, handlers, exportColors, view){
   const name = STATES.find(state=>state[1]===abbr)[0];
-  const voteCount = mapLabelVotes(abbr);
+  const voteCount = view ? view.label(abbr) : mapLabelVotes(abbr);
   const assignment = assignments[abbr];
-  const party = partyOf(assignment?.party);
+  const party = view ? view.party(abbr) : partyOf(assignment?.party);
   const flat = exportColors ? exportColors.flat : mapStyle === "wiki";
-  const fill = party ? shade(party.color, flat ? "safe" : assignment.strength) : exportColors?.empty || "var(--map-empty)";
-  const rgb = party ? fill.match(/\d+/g).map(Number) : null;
+  const fill = view ? view.fill(abbr) : party ? shade(party.color, flat ? "safe" : assignment.strength) : exportColors?.empty || "var(--map-empty)";
+  const rgb = party && !view ? fill.match(/\d+/g).map(Number) : null;
   const brightness = rgb && (rgb[0]*299 + rgb[1]*587 + rgb[2]*114)/1000;
   const ink = flat ? flatInk(party) : rgb ? (brightness >= 160 ? "#151922" : "#fff") : exportColors?.ink || "var(--ink)";
   const group = document.createElementNS(SVG_NS,"g");
   group.setAttribute("transform",`translate(${COAST_CALLOUT_X} ${COAST_CALLOUT_Y + index * COAST_CALLOUT_STEP})`);
   group.setAttribute("data-coast-state",abbr);
   const title = document.createElementNS(SVG_NS,"title");
-  title.textContent = `${name}: ${voteCount} electoral votes`;
+  title.textContent = view ? name : `${name}: ${voteCount} electoral votes`;
   group.appendChild(title);
   const rect = document.createElementNS(SVG_NS,"rect");
   rect.setAttribute("width","67");
@@ -1233,12 +1327,15 @@ function buildCoastCallout(abbr, index, handlers, exportColors){
   return group;
 }
 
-function buildMapSvg(handlers, exportColors){
+// `view` recolours and relabels the states for something other than electoral votes (the House and Senate boxes):
+// {label(abbr), fill(abbr), party(abbr) for the label's ink, defs: svg nodes the fills refer to}. Needs exportColors.
+function buildMapSvg(handlers, exportColors, view){
   const X = exportColors;
   const flat = X ? X.flat : mapStyle === "wiki";
   const svg = document.createElementNS(SVG_NS,"svg");
   svg.setAttribute("viewBox",MAP_VIEWBOX);
   svg.setAttribute("class", X ? "usmap-static" : "usmap" + (flat ? " flat" : ""));
+  if(view) svg.append(...view.defs);
   const labelAttrs = (t, size)=>{
     if(!X) return;
     t.setAttribute("fill",X.ink); t.setAttribute("font-family","Helvetica Neue, Arial, sans-serif");
@@ -1257,7 +1354,7 @@ function buildMapSvg(handlers, exportColors){
       const a = assignments[abbr], p = included[abbr]!==false && a && partyOf(a.party);
       if(included[abbr]===false && flat){ path.setAttribute("fill",X.excluded); path.setAttribute("stroke","#ffffff"); }
       else if(included[abbr]===false){ path.setAttribute("fill","none"); path.setAttribute("stroke",X.muted); path.setAttribute("stroke-dasharray","3 2"); }
-      else { path.setAttribute("fill", p ? shade(p.color, flat ? "safe" : a.strength) : X.empty); path.setAttribute("stroke","#0d1117"); }
+      else { path.setAttribute("fill", view ? view.fill(abbr) : p ? shade(p.color, flat ? "safe" : a.strength) : X.empty); path.setAttribute("stroke","#0d1117"); }
       path.setAttribute("stroke-width","1");
     } else {
       const title = document.createElementNS(SVG_NS,"title");
@@ -1278,10 +1375,10 @@ function buildMapSvg(handlers, exportColors){
   STATES.forEach(s=>{
     const abbr = s[1];
     const pos = LABEL_POS[abbr];
-    if(!pos || included[abbr]===false || !evOf(abbr)) return;
+    if(!pos || included[abbr]===false || !(view || evOf(abbr))) return;
     const labels = [
       { value: abbr, y: pos.y - 11, size: 13, className: "state-abbr" },
-      { value: mapLabelVotes(abbr), y: pos.y + 7, size: 24, className: "state-votes" },
+      { value: view ? view.label(abbr) : mapLabelVotes(abbr), y: pos.y + 7, size: 24, className: "state-votes" },
     ];
     for(const label of labels){
       const text = document.createElementNS(SVG_NS,"text");
@@ -1291,7 +1388,7 @@ function buildMapSvg(handlers, exportColors){
       text.dataset.labelState = abbr;
       labelAttrs(text,label.size);
       if(X) text.setAttribute("text-anchor","middle");
-      if(flat && abbr !== "HI") text.style.fill = flatInk(partyOf(assignments[abbr]?.party)); // Hawaii's label sits in the ocean
+      if(flat && abbr !== "HI") text.style.fill = flatInk(view ? view.party(abbr) : partyOf(assignments[abbr]?.party)); // Hawaii's label sits in the ocean
       text.textContent = label.value;
       labelLayer.appendChild(text);
     }
@@ -1303,7 +1400,7 @@ function buildMapSvg(handlers, exportColors){
   // Maine and Nebraska use hand-placed spots; anything else falls back to a small computed
   // position near that state's label, since no curated spot exists for it.
   Object.keys(districtStates).forEach(stateAbbr=>{
-    if(included[stateAbbr]===false) return;
+    if(view || included[stateAbbr]===false) return;
     let fallbackI = 0;
     districtInsets(stateAbbr).forEach(d=>{
       const inset = SPLIT_INSET[d.id] || fallbackInsetPos(stateAbbr, fallbackI++);
@@ -1334,7 +1431,7 @@ function buildMapSvg(handlers, exportColors){
 
   svg.appendChild(labelLayer);
   COAST_CALLOUTS.forEach((abbr,index)=>{
-    if(included[abbr]!==false && evOf(abbr)) svg.appendChild(buildCoastCallout(abbr,index,handlers,X));
+    if(included[abbr]!==false && (view || evOf(abbr))) svg.appendChild(buildCoastCallout(abbr,index,handlers,X,view));
   });
   return svg;
 }
@@ -1427,13 +1524,7 @@ function buildMapCaption(){
   return caption;
 }
 
-function renderMapView(c){
-  c.appendChild(renderToolbar());
-  const wrap = document.createElement("div"); wrap.className="mapwrap" + (mapStyle === "wiki" ? " flat" : "");
-  wrap.appendChild(buildMapSvg(wireStateHandlers));
-  if(mapStyle === "wiki") wrap.appendChild(buildMapCaption());
-  c.appendChild(wrap);
-
+function renderSplitChips(){
   // Split-vote controls — full editable chip list for every district on every state that
   // currently has districts turned on; only the ones that diverge also get a map inset above.
   const splitRow = document.createElement("div"); splitRow.className="split-votes";
@@ -1450,8 +1541,9 @@ function renderMapView(c){
       splitRow.appendChild(chip);
     });
   });
-  c.appendChild(splitRow);
-
+  return splitRow;
+}
+function renderCoastPills(){
   // Mobile-friendly tappable pills for small East Coast states (shown on <=640px via CSS).
   const coastRow = document.createElement("div"); coastRow.className="coast-pills";
   COAST_CALLOUTS.forEach(abbr=>{
@@ -1471,7 +1563,17 @@ function renderMapView(c){
     wireStateHandlers(pill, abbr);
     coastRow.appendChild(pill);
   });
-  if(coastRow.childElementCount) c.appendChild(coastRow);
+  return coastRow;
+}
+
+function renderMapView(c){
+  c.appendChild(renderToolbar());
+  const wrap = document.createElement("div"); wrap.className="mapwrap" + (mapStyle === "wiki" ? " flat" : "");
+  wrap.appendChild(buildMapSvg(wireStateHandlers));
+  if(mapStyle === "wiki") wrap.appendChild(buildMapCaption());
+  c.appendChild(wrap);
+
+  c.append(renderSplitChips(), renderCoastPills());
 
   const dbl = document.createElement("div");
   dbl.style.cssText="text-align:center;color:var(--muted-2);font-size:.78rem;margin-top:10px";
@@ -1506,88 +1608,304 @@ function statesCarried(partyId){
   return {count, extras};
 }
 
-function fmtNum(n){ return n==null ? null : n.toLocaleString("en-US"); }
+/* ============================== ELECTION BOX (Wikipedia-style) ============================== */
+const photoOf = (p, name) => p.photo && name===p.nominee ? p.photo : aaePortrait(name, "portraits/");
 
-function renderSummaryView(c){
-  const {totals} = computeTally("president");
-  const ranked = parties.slice().sort((a,b)=>(totals[b.id]||0)-(totals[a.id]||0)).filter(p=>(totals[p.id]||0)>0);
-  const shown = ranked.slice(0,4);
-  const totalVotes = shown.reduce((sum,p)=>sum+(p.popularVotes||0),0);
-
-  const box = document.createElement("div"); box.className="infobox";
-
-  const title = document.createElement("div"); title.className="infobox-title"; title.textContent = electionMeta.title || "Election Results";
-  box.appendChild(title);
-  if(electionMeta.date){ const d = document.createElement("div"); d.className="infobox-date"; d.textContent=electionMeta.date; box.appendChild(d); }
-
-  const {grandTotal} = computeTally("president");
-  const majority = Math.floor(grandTotal/2)+1;
-  const meta1 = document.createElement("div"); meta1.className="infobox-meta";
-  meta1.innerHTML = `${grandTotal} members of the Electoral College<br>${majority} electoral votes needed to win`;
-  box.appendChild(meta1);
-  if(electionMeta.turnoutPct!=null && electionMeta.turnoutPct!==""){
-    const t = document.createElement("div"); t.className="infobox-meta"; t.textContent=`Turnout: ${electionMeta.turnoutPct}%`;
-    box.appendChild(t);
-  }
-
-  const badges = document.createElement("div"); badges.className="infobox-badges";
-  shown.forEach(p=>{
-    const b = document.createElement("div"); b.className="infobox-badge"; b.style.background=p.color;
-    b.textContent = p.abbr;
-    badges.appendChild(b);
+// Uploads are shrunk to portrait size so they fit in this browser's storage.
+function pickPhoto(p){
+  const inp = document.createElement("input"); inp.type="file"; inp.accept="image/*";
+  inp.addEventListener("change", async ()=>{
+    const f = inp.files[0]; if(!f) return;
+    const url = URL.createObjectURL(f);
+    try{
+      const img = new Image();
+      await new Promise((res,rej)=>{ img.onload=res; img.onerror=rej; img.src=url; });
+      const W=330, H=440, k=Math.max(W/img.width, H/img.height);
+      const cv = document.createElement("canvas"); cv.width=W; cv.height=H;
+      const g = cv.getContext("2d"); g.fillStyle="#fff"; g.fillRect(0,0,W,H);
+      g.drawImage(img, (W-img.width*k)/2, 0, img.width*k, img.height*k); // crop from the bottom, keep the face
+      const cur = partyOf(p.id); if(!cur) return;
+      cur.photo = cv.toDataURL("image/jpeg",0.85);
+      save(); renderAll();
+    }catch(e){ toast("That file couldn't be read as an image."); }
+    finally{ URL.revokeObjectURL(url); }
   });
-  box.appendChild(badges);
+  inp.click();
+}
 
-  const rows = [
-    ["Nominee", p=>p.nominee],
-    ["Party", p=>p.name],
-    ["Home state", p=>p.homeState],
-    ["Running mate", p=>p.runningMate],
-    ["Electoral vote", p=>String(totals[p.id]||0)],
-    ["States carried", p=>{ const {count, extras} = statesCarried(p.id); return count + (extras.length? " + "+extras.join(" + ") : ""); }],
-    ["Popular vote", p=>fmtNum(p.popularVotes)],
-    ["Percentage", p=>(p.popularVotes && totalVotes) ? ((p.popularVotes/totalVotes*100).toFixed(1)+"%") : null],
+// A piece of box text you can click and retype. `who` is a party id, or "" for the election itself.
+function editable(who, field, value, hint){
+  const text = value==null ? "" : typeof value==="number" ? value.toLocaleString("en-US") : value;
+  return `<span class="ed" contenteditable="plaintext-only" role="textbox" spellcheck="false" aria-label="${esc(hint)}" data-who="${esc(who)}" data-field="${field}" data-fk="b-${esc(who)}-${field}" data-hint="${esc(hint)}">${esc(text)}</span>`;
+}
+const NUMERIC = ["popularVotes","turnoutPct"];
+function wireEditable(node){
+  const before = node.textContent;
+  node.addEventListener("keydown", e=>{
+    if(e.key==="Enter"){ e.preventDefault(); node.blur(); }
+    else if(e.key==="Escape"){ node.textContent = before; node.blur(); }
+  });
+  node.addEventListener("blur", ()=>{
+    const text = node.textContent.trim();
+    if(!node.isConnected || text===before.trim()) return;
+    const {who, field} = node.dataset;
+    const target = who ? partyOf(who) : electionMeta;
+    if(!target) return;
+    let v = text;
+    if(NUMERIC.includes(field)){
+      v = text==="" ? null : Number(text.replace(/[,%\s]/g,""));
+      if(v!==null && !(v>=0 && isFinite(v))){ node.textContent = before; toast("That needs to be a number."); return; }
+    }
+    if(field==="name" && !v) v = "Party";
+    target[field] = v;
+    save(); renderSoon();
+  });
+}
+
+function surname(name){
+  const w = String(name||"").trim().split(/\s+/).filter(x=>!/^(jr|sr|ii|iii|iv)\.?$/i.test(x));
+  return w[w.length-1] || "";
+}
+function ticketOf(p){ return [surname(p.nominee), surname(p.runningMate)].filter(Boolean).join("/") || "the "+p.name+" ticket"; }
+function colorName(hex){
+  const [r,g,b] = hexToRgb(hex).map(c=>c/255);
+  const mx=Math.max(r,g,b), mn=Math.min(r,g,b), d=mx-mn;
+  if(d<0.09) return mx>0.8 ? "white" : mx<0.2 ? "black" : "gray";
+  let h = mx===r ? ((g-b)/d+6)%6 : mx===g ? (b-r)/d+2 : (r-g)/d+4; h*=60;
+  return h<18||h>=340 ? "red" : h<42 ? "orange" : h<68 ? "yellow" : h<165 ? "green" : h<195 ? "teal" : h<250 ? "blue" : h<295 ? "purple" : "pink";
+}
+const capital = t => t.charAt(0).toUpperCase()+t.slice(1);
+const listOf = a => a.length<2 ? a.join("") : a.slice(0,-1).join(", ")+(a.length>2?",":"")+" and "+a[a.length-1];
+
+const navYear = (y, text) => !y ? "" : canLoad(y) ? `<button type="button" data-year="${y}" title="Load the ${y} election">${text}</button>` : text;
+
+// Lays out one box. rows = [label, party => html, plain?]; foot = up to two [heading, name html, party html].
+function buildBox({title, date, prev, next, meta, cands, rows, nameOf, svg, caption, foot}){
+  const box = el("div","infobox");
+  // like Wikipedia: up to three candidates side by side, then a second block underneath
+  const per = cands.length===4 ? 2 : 3;
+  const blocks = [];
+  for(let i=0;i<cands.length;i+=per) blocks.push(cands.slice(i,i+per));
+  const blockHtml = blocks.map(b=>`<table class="infobox-cands">
+    <tr><td class="lab"></td>${b.map(p=>`<td class="pic"><button type="button" class="photo" data-photo="${esc(p.id)}" title="Upload a photo" aria-label="Upload a photo for ${esc(p.name)}"><img src="${esc(photoOf(p,nameOf(p)))}" alt="${esc(nameOf(p)||p.name)}"></button><div class="band" style="background:${esc(p.color)}"></div></td>`).join("")}</tr>
+    ${rows.map(([label,fn])=>`<tr class="cand-row"><th scope="row">${label}</th>${b.map(p=>`<td class="cand">${fn(p)??""}</td>`).join("")}</tr>`).join("")}
+  </table>`).join("");
+  box.innerHTML = `<div class="infobox-title">${title}</div>
+    <div class="infobox-nav"><span>${navYear(prev,"← "+prev)}</span><b>${date}</b><span>${navYear(next,next+" →")}</span></div>
+    <div class="infobox-meta">${meta.join("<br>")}</div>
+    ${blockHtml}
+    <div class="infobox-map"></div>
+    <div class="infobox-caption">${caption}</div>
+    <table class="infobox-foot"><tr>${foot.map(f=>`<td><b>${f[0]}</b><br><br>${f[1]}<br>${f[2]}</td>`).join("")}</tr></table>`;
+  const mapCell = box.querySelector(".infobox-map");
+  mapCell.appendChild(svg);
+  if(mapStyle === "wiki" || !svg.classList.contains("usmap")) mapCell.classList.add("flat");
+  box.querySelectorAll(".ed").forEach(wireEditable);
+  box.querySelectorAll("[data-year]").forEach(b=>b.addEventListener("click", ()=>openYear(+b.dataset.year)));
+  box.querySelectorAll("[data-photo]").forEach(b=>b.addEventListener("click", ()=>pickPhoto(partyOf(b.dataset.photo))));
+  return box;
+}
+const partyLink = p => `<span class="lk">${esc(p.name)}</span>`;
+
+function presidentBox(){
+  const o = presidentOutcome();
+  const ev = p => o.totals[p.id]||0;
+  const allVotes = parties.reduce((n,p)=>n+(p.popularVotes||0),0) + (+electionMeta.otherVotes||0);
+  // With a contender's votes missing and no figure for everyone else, a share of the rest would be wrong
+  const othersKnown = electionMeta.otherVotes!=null && electionMeta.otherVotes!=="";
+  const votesMissing = !othersKnown && parties.some(p=>ev(p)>0 && !p.popularVotes);
+  const pct = p => p.popularVotes && allVotes && !votesMissing ? p.popularVotes/allVotes*100 : 0;
+  // Wikipedia lists whoever won electoral votes or at least 5% of the popular vote, but leaves stray
+  // electors (fewer than 1% of the votes, and no state or district carried) to a note
+  const carried = {}; parties.forEach(p=>{ carried[p.id] = statesCarried(p.id); });
+  const stray = p => ev(p)>0 && ev(p)<o.grandTotal*.01 && pct(p)<5 && !carried[p.id].count && !carried[p.id].extras.some(x=>!x.includes("EV"));
+  let cands = o.ranked.filter(p=>(ev(p)>0 || pct(p)>=5) && !stray(p));
+  const strays = o.ranked.filter(stray);
+  if(!cands.length) cands = parties.slice(0,2);
+
+  const year = +((electionMeta.title||"").match(/\b(1[7-9]|2\d)\d\d\b/)||[])[0] || electionYear;
+  const change = electionMeta.turnoutChange;
+  const meta = [
+    `${o.grandTotal} members of the <span class="lk">Electoral College</span>`,
+    `${o.need} electoral votes needed to win`,
+    `<b>Turnout</b> ${editable("","turnoutPct",electionMeta.turnoutPct,"Add turnout ")}%${change ? ` <span class="${change>0?"up":"down"}">${change>0?"▲":"▼"}</span> ${Math.abs(change)} pp` : ""}`
   ];
-  const table = document.createElement("table"); table.className="infobox-table";
-  rows.forEach(([label, fn])=>{
-    const vals = shown.map(fn);
-    if(vals.every(v=>!v)) return; // skip rows nobody filled in
-    const tr = document.createElement("tr");
-    tr.innerHTML = `<th>${label}</th>` + vals.map(v=>`<td>${v||"—"}</td>`).join("");
-    table.appendChild(tr);
-  });
-  box.appendChild(table);
+  const bold = (p,t) => o.winner && o.winner.id===p.id ? `<b>${t}</b>` : t;
+  const rows = [
+    ["Nominee", p=>`<b class="lk">${editable(p.id,"nominee",p.nominee,"Add name")}</b>`],
+    ["Party", p=>`<span class="lk">${editable(p.id,"name",p.name,"Party")}</span>`],
+    ["Home state", p=>`<span class="lk">${editable(p.id,"homeState",p.homeState,"Add state")}</span>`],
+    ["Running mate", p=>`<b class="lk">${editable(p.id,"runningMate",p.runningMate,"Add name")}</b>`],
+    ["Electoral vote", p=>bold(p, ev(p))],
+    ["States carried", p=>{ const {count,extras}=carried[p.id]; return bold(p, [count].concat(extras.map(x=>esc(x.replace("-","\u2011")))).join(" + ")); }],
+    ["Popular vote", p=>{ const top = Math.max(...cands.map(q=>q.popularVotes||0)); const t=editable(p.id,"popularVotes",p.popularVotes,"Add votes"); return p.popularVotes && p.popularVotes===top ? `<b>${t}</b>` : t; }],
+    ["Percentage", p=>pct(p) ? (pct(p)===Math.max(...cands.map(pct)) ? `<b>${pct(p).toFixed(1)}%</b>` : pct(p).toFixed(1)+"%") : "—"],
+  ];
 
-  // non-interactive copy of the map, always in the Wikipedia style
-  const thumbWrap = document.createElement("div"); thumbWrap.className="infobox-map";
-  const svg = buildMapSvg(null, WIKI_COLORS);
-  thumbWrap.appendChild(svg);
-  thumbWrap.appendChild(buildMapCaption());
-  box.appendChild(thumbWrap);
+  const holders = cands.filter(p=>ev(p)>0);
+  const weak = mapStyle === "tiers" && STATES.some(s=>{ const a=assignments[s[1]]; return included[s[1]]!==false && a && a.strength && a.strength!=="safe"; });
+  const caption = "Presidential election results map. " +
+    (holders.length ? capital(listOf(holders.map(p=>`${colorName(p.color)} denotes ${carried[p.id].count ? "states" : "electoral votes"} won by ${esc(ticketOf(p))}`)))+". " : "") +
+    (weak ? "Lighter shades mark closer states. " : "") +
+    `Numbers indicate electoral votes cast by each state${included.DC!==false && evOf("DC") ? " and the District of Columbia" : ""}.` +
+    (strays.length ? ` Electoral votes also went to ${listOf(strays.map(p=>`${esc(p.nominee||p.name)} (${ev(p)})`))}.` : "") +
+    (!othersKnown && cands.some(pct) ? " Percentages count only the candidates listed." : "");
 
-  if(electionMeta.priorNominee || shown.length){
-    const winner = shown[0];
-    const footTable = document.createElement("table"); footTable.className="infobox-table infobox-footer";
-    footTable.innerHTML = `<tr><th>President before election</th><th>Elected President</th></tr>
-      <tr><td>${electionMeta.priorNominee || "—"}<br>${partyOf(electionMeta.priorParty)?.name || ""}</td>
-          <td>${winner ? (winner.nominee || winner.name) : "—"}<br>${winner ? winner.name : ""}</td></tr>`;
-    box.appendChild(footTable);
+  // Nobody is elected without a majority: say what happens instead of naming the leader
+  let elected;
+  if(o.winner) elected = ["Elected President", `<span class="lk">${esc(o.winner.nominee||o.winner.name)}</span>`, partyLink(o.winner)];
+  else if(o.unassigned>0) elected = ["Elected President", "To be determined", o.unassigned===o.grandTotal ? "" : `${o.unassigned} electoral votes unassigned`];
+  else {
+    const c = contingent("house"), h = c.winner;
+    if(c.noVote===c.grandTotal) elected = ["Elected President", "Decided by the House", ""]; else
+    elected = ["Elected President", h ? `<span class="lk">${esc(h.p.nominee||h.p.name)}</span>` : "None (House deadlocked)", h ? partyLink(h.p)+"<br><small>by contingent election</small>" : ""];
   }
-
-  const summaryWrap = document.createElement("div"); summaryWrap.className="summary-wrap";
-  const summaryActions = document.createElement("div"); summaryActions.className="summary-actions";
-  const editDetailsBtn = el("button","act-btn","Edit candidate details");
-  editDetailsBtn.addEventListener("click", ()=>{
-    candidateDetailsOpen = true;
-    renderPresidentLeft();
-    if(narrow()) setDrawerOpen(true);
-    const card = document.getElementById("candidateDetailsCard");
-    if(card){ card.open = true; card.scrollIntoView({behavior:"smooth", block:"nearest"}); card.querySelector("input")?.focus(); }
+  const prior = partyOf(electionMeta.priorParty);
+  return buildBox({
+    title: editable("","title",electionMeta.title,"Election title"), date: editable("","date",electionMeta.date,"Date"),
+    prev: year && year-4, next: year && year+4, meta, cands, rows, nameOf:p=>p.nominee,
+    svg: buildMapSvg(wireStateHandlers), caption,
+    foot: [["President before election", `<span class="lk">${editable("","priorNominee",electionMeta.priorNominee,"Add name")}</span>`, prior?partyLink(prior):""], elected]
   });
-  summaryActions.appendChild(editDetailsBtn);
-  summaryWrap.appendChild(summaryActions);
-  summaryWrap.appendChild(box);
-  c.appendChild(summaryWrap);
+}
+
+// The House and Senate tabs get their own box for the 12th Amendment vote they simulate.
+function contingentBox(mode){
+  const r = contingent(mode), house = mode==="house";
+  const field = house ? "nominee" : "runningMate";
+  const votes = {}; r.votes.forEach(v=>votes[v.p.id]=v.n);
+  const cands = r.votes.length ? r.votes.map(v=>v.p) : parties.slice(0,2);
+  const isWin = p => r.winner && r.winner.p.id===p.id;
+  const n = p => votes[p.id]||0;
+  const bold = (p,t)=> isWin(p) ? `<b>${t}</b>` : t;
+  const seats = abbr => [0,1].map(i=>partyOf(senateAssign[abbr+"-"+i]));
+  const defs = [];
+  if(!house) STATES.forEach(([,abbr])=>{ // one senator each: stripes
+    const [a,b] = seats(abbr);
+    if((a && a.id) === (b && b.id)) return;
+    const g = document.createElementNS(SVG_NS,"pattern");
+    Object.entries({id:"sp-"+abbr, width:12, height:12, patternUnits:"userSpaceOnUse", patternTransform:"rotate(45)"}).forEach(([k,v])=>g.setAttribute(k,v));
+    [a,b].forEach((p,i)=>{
+      const r = document.createElementNS(SVG_NS,"rect");
+      Object.entries({x:i*6, width:6, height:12, fill:p ? p.color : WIKI_COLORS.empty}).forEach(([k,v])=>r.setAttribute(k,v));
+      g.appendChild(r);
+    });
+    defs.push(g);
+  });
+  const striped = new Set(defs.map(g=>g.id.slice(3)));
+  const view = {
+    defs,
+    label: abbr => abbr==="DC" || (house && !partyOf(houseAssign[abbr])) ? "–" : house ? 1 : 2,
+    party: abbr => abbr==="DC" || striped.has(abbr) ? null : house ? partyOf(houseAssign[abbr]) : seats(abbr)[0],
+    fill: abbr => striped.has(abbr) ? `url(#sp-${abbr})` : view.party(abbr)?.color || WIKI_COLORS.empty
+  };
+  const map = buildMapSvg(null, WIKI_COLORS, view);
+  map.classList.add("clickable");
+  map.addEventListener("click", e=>{
+    const abbr = e.target.dataset.state || e.target.closest("[data-coast-state]")?.dataset.coastState;
+    if(!abbr || abbr==="DC" || included[abbr]===false) return;
+    if(house) houseAssign[abbr] = nextHouse(houseAssign[abbr]);
+    else { // a split state goes to its first senator's party, then both seats cycle together
+      const [a,b] = [senateAssign[abbr+"-0"], senateAssign[abbr+"-1"]];
+      senateAssign[abbr+"-0"] = senateAssign[abbr+"-1"] = a && a!==b ? a : nextPartyId(a);
+    }
+    save(); renderAll();
+  });
+  const holders = parties.filter(p=>computeTally(mode).totals[p.id]>0);
+  const office = house ? "President" : "Vice President";
+  const caption = (house ? "Vote by state delegation. " : "Senators by state. ") +
+    (holders.length ? capital(listOf(holders.map(p=>`${colorName(p.color)} denotes ${esc(p.name)} ${house?"delegations":"senators"}`)))+". " : "") +
+    (house ? "Evenly split delegations cast no vote." : "Stripes mark states with one senator from each of two parties.");
+  return buildBox({
+    title: `Contingent election for ${office}`, date: house ? "House of Representatives" : "United States Senate",
+    meta: [house ? `${r.grandTotal} state delegations` : `${r.grandTotal} members of the Senate`, `${r.need} votes needed to win`],
+    cands, nameOf:p=>p[field],
+    rows: [
+      ["Candidate", p=>`<b class="lk">${editable(p.id,field,p[field],"Add name")}</b>`],
+      ["Party", partyLink],
+      ["Electoral vote", p=>r.o.totals[p.id]||0],
+      [house?"States carried":"Senate vote", p=>bold(p,n(p))],
+      ["Percentage", p=>bold(p, r.grandTotal ? (n(p)/r.grandTotal*100).toFixed(1)+"%" : "—")],
+    ],
+    svg: map, caption,
+    foot: [[`Elected ${office}`, r.winner ? `<span class="lk">${esc(r.winner.p[field]||r.winner.p.name)}</span>` : "None (deadlocked)", r.winner ? partyLink(r.winner.p) : ""]]
+  });
+}
+
+// Loads a year from the arrows in the box. One Undo brings the old map back.
+function openYear(year){
+  loadElectionYear(year);
+  save(); renderAll();
+  toast(year === BLANK_YEAR ? `Started a blank ${year} election. Fill in the names and paint the map.` : `Loaded the real ${year} result.`, {label:"Undo", fn:undo});
+}
+
+function renderWikiActions(editDetails){
+  const row = el("div","wiki-actions");
+  if(editDetails){
+    row.appendChild(el("span","tool-hint","Click any name, number, or photo in the box to change it."));
+    const edit = el("button","act-btn","All details");
+    edit.addEventListener("click", ()=>{
+      candidateDetailsOpen = true;
+      renderPresidentLeft();
+      if(narrow()) setDrawerOpen(true);
+      const card = document.getElementById("candidateDetailsCard");
+      if(card){ card.open = true; card.scrollIntoView({behavior:"smooth", block:"nearest"}); card.querySelector("input")?.focus(); }
+    });
+    row.appendChild(edit);
+  }
+  const saveBox = el("button","act-btn","Save box"); saveBox.title = "Download the election box as a PNG image";
+  saveBox.addEventListener("click", downloadBox);
+  row.appendChild(saveBox);
+  return row;
+}
+function renderWikiView(c){
+  c.appendChild(renderToolbar());
+  const view = el("div","wiki-view");
+  view.append(renderWikiActions(true), presidentBox(), renderSplitChips(), renderCoastPills(), renderResultsTable());
+  c.appendChild(view);
+}
+// The House and Senate tabs: individual seats, or the same vote as a Wikipedia box.
+function renderCongressViews(c, mode){
+  const toggle = el("div","view-toggle");
+  [["seats", mode==="house" ? "Delegations" : "Seats"],["wiki","Wikipedia"]].forEach(([id,label])=>{
+    const b = el("button","view-toggle-btn"+(congressView===id?" active":""), label);
+    b.addEventListener("click", ()=>{ congressView = id; rememberView(); renderAll(); });
+    toggle.appendChild(b);
+  });
+  c.appendChild(toggle);
+  if(congressView !== "wiki") return false;
+  const view = el("div","wiki-view");
+  view.append(renderWikiActions(false), contingentBox(mode));
+  c.appendChild(view);
+  return true;
+}
+
+// "Results by state", laid out like the table in a Wikipedia election article. Rows open the state editor.
+function renderResultsTable(){
+  const o = presidentOutcome();
+  const cols = o.ranked.filter(p=>(o.totals[p.id]||0)>0);
+  const wrap = el("section","by-state");
+  wrap.appendChild(el("h2",null,"Results by state"));
+  wrap.appendChild(el("div","tool-hint","Click a state to change its electoral votes, split it by district, or leave it out."));
+  const states = STATES.filter(s=>included[s[1]]===false ? isModern() : evOf(s[1])).sort((a,b)=>a[0].localeCompare(b[0]));
+  const head = `<tr><th>State</th><th>EV</th>${cols.map(p=>`<th style="background:${esc(p.color)};color:${flatInk(p)}" title="${esc(p.name)}">${esc(surname(p.nominee)||p.abbr)}</th>`).join("")}</tr>`;
+  const cellStrength = (a,p) => mapStyle === "tiers" && a && a.party===p.id ? a.strength : "safe";
+  const row = s=>{
+    const abbr = s[1], a = assignments[abbr], split = districtStates[abbr], inc = included[abbr]!==false;
+    const got = {};
+    if(inc){
+      if(a) got[a.party] = split ? split.atLargeEv : evOf(abbr);
+      if(split) split.districts.forEach(d=>{ if(d.winner) got[d.winner]=(got[d.winner]||0)+d.ev; });
+    }
+    const cells = cols.map(p=>got[p.id] ? `<td style="background:${shade(p.color, cellStrength(a,p))};color:${cellStrength(a,p)==="safe" ? flatInk(p) : "inherit"}">${got[p.id]}</td>` : `<td class="none">–</td>`).join("");
+    return `<tr class="${inc?"":"excluded"}${selectedState===abbr?" sel":""}"><th scope="row"><button type="button" class="lk" data-state="${abbr}">${esc(s[0])}</button></th><td>${evOf(abbr)}</td>${cells}</tr>`;
+  };
+  const total = `<tr class="total"><th>Total</th><th>${o.grandTotal}</th>${cols.map(p=>`<th>${o.totals[p.id]}</th>`).join("")}</tr><tr class="total"><th>To win</th><th colspan="${cols.length+1}">${o.need}</th></tr>`;
+  const grid = el("div","by-state-grid");
+  grid.innerHTML = `<table class="wikitable">${head}${states.map(row).join("")}${total}</table>`;
+  grid.addEventListener("click", e=>{ const b=e.target.closest("[data-state]"); if(b) openDetails(b.dataset.state); });
+  wrap.appendChild(grid);
+  return wrap;
 }
 
 function renderEvEditorView(c){
@@ -1883,6 +2201,7 @@ function renderHouseLeft(){
 function renderHouseCenter(){
   const c = document.getElementById("center"); c.innerHTML="";
   c.appendChild(renderContingentScoreboard("house"));
+  if(renderCongressViews(c, "house")) return;
   const eligibleIds = contingent("house").eligible.map(p=>p.id);
   const grid = el("div","house-grid");
   STATES.filter(s=>s[1]!=="DC").sort((a,b)=>a[0].localeCompare(b[0])).forEach(s=>{
@@ -1960,6 +2279,7 @@ function renderSenateLeft(){
 function renderSenateCenter(){
   const c = document.getElementById("center"); c.innerHTML="";
   c.appendChild(renderContingentScoreboard("senate"));
+  if(renderCongressViews(c, "senate")) return;
   const grid = el("div","senate-grid");
   STATES.forEach(s=>{
     const abbr=s[1]; if(included[abbr]===false) return;
@@ -1995,10 +2315,12 @@ function renderSenateRight(){
 /* ============================== MAIN RENDER ============================== */
 function renderAll(){
   hideMapTooltip();
-  document.getElementById("electionTag").textContent = `Real ${electionYear} presidential baseline · fully editable`;
-  if(electionYear !== 2024) activeTab = "president";
+  // Everything is rebuilt, so put the cursor (and anything half-typed) in the box back where it was.
+  const act = document.activeElement, fk = act?.dataset?.fk, typed = fk && act.textContent;
+  document.getElementById("electionTag").textContent = electionYear === BLANK_YEAR ? `Blank ${electionYear} map · fully editable` : `Real ${electionYear} presidential baseline · fully editable`;
+  if(!isModern()) activeTab = "president";
   document.querySelectorAll("#tabs .tab-btn").forEach(button=>{
-    const isDis = electionYear !== 2024 && button.dataset.tab !== "president";
+    const isDis = !isModern() && button.dataset.tab !== "president";
     button.classList.toggle("active", button.dataset.tab===activeTab);
     button.classList.toggle("is-disabled", isDis);
     button.setAttribute("aria-disabled", String(isDis));
@@ -2007,7 +2329,13 @@ function renderAll(){
   if(activeTab==="president"){ renderPresidentLeft(); renderPresidentCenter(); renderPresidentRight(); }
   else if(activeTab==="house"){ renderHouseLeft(); renderHouseCenter(); renderHouseRight(); }
   else { renderSenateLeft(); renderSenateCenter(); renderSenateRight(); }
+  const again = fk && [...document.querySelectorAll("[data-fk]")].find(e=>e.dataset.fk===fk);
+  if(again){ again.focus({preventScroll:true}); if(again.textContent!==typed) again.textContent = typed; }
 }
+// After box text is committed: wait for focus (and any click in progress) to land first,
+// so Tab moves to the next field and a click on a button isn't swallowed by the rebuild.
+let soonTimer = null;
+function renderSoon(){ clearTimeout(soonTimer); soonTimer = setTimeout(renderAll, 200); }
 
 /* ============================== THEME ============================== */
 function applyTheme(theme){
@@ -2051,7 +2379,7 @@ document.addEventListener("keydown", e=>{
     else if(k==="y" || (k==="z" && e.shiftKey)){ e.preventDefault(); redo(); }
     return;
   }
-  if(e.altKey || activeTab!=="president" || presidentView!=="map") return;
+  if(e.altKey || activeTab!=="president" || !["map","wiki"].includes(presidentView)) return;
   const k = e.key.toLowerCase();
   if(k==="c" || k==="0"){ brushMode="cycle"; renderPresidentCenter(); }
   else if(k==="x"){ brushMode="clear"; renderPresidentCenter(); }
@@ -2063,7 +2391,7 @@ document.addEventListener("keydown", e=>{
 });
 // Clicking empty space (the ocean or the page around the map) deselects the state or county. Presses on
 // a state, a county, a control or the detail panel don't count, nor does a drag that started on one.
-const KEEPS_SELECTION = "#sideRight, .usmap path, .usmap circle, [data-coast-state], .county-map path, .county-details, .county-table, button, a, input, select, textarea, label, summary, [role=button]";
+const KEEPS_SELECTION = "#sideRight, .infobox, .wikitable, .usmap path, .usmap circle, [data-coast-state], .county-map path, .county-details, .county-table, button, a, input, select, textarea, label, summary, [role=button]";
 const keepsSelection = e => e.composedPath().some(n=>n instanceof Element && n.matches(KEEPS_SELECTION));
 let pressedEmptySpace = false;
 document.addEventListener("pointerdown", e=>{ pressedEmptySpace = !keepsSelection(e); }, true);

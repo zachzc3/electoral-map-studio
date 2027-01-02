@@ -1,4 +1,4 @@
-<!-- Bump the ?v=20270102d query string on style.css/state_paths.js/app.js below whenever their content changes -->
+<!-- Bump the ?v=20270102e query string on style.css/state_paths.js/app.js below whenever their content changes -->
 <!-- (GitHub Pages serves static assets with a 10-minute cache, so without this, visitors and you can both get a stale copy right after a deploy) -->
 <!doctype html>
 <html lang="en">
@@ -8,7 +8,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="A fully customizable electoral map builder: editable historical presidential results since 1804, editable parties, electoral votes, states, House, and Senate, with 12th Amendment contingent-election simulators.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500;600&display=swap">
-<link rel="stylesheet" href="style.css?v=20270102d">
+<link rel="stylesheet" href="style.css?v=20270102e">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23c4262e'/><text x='16' y='22.5' font-family='Arial,sans-serif' font-size='18' font-weight='800' text-anchor='middle' fill='%23fff'>Em</text></svg>">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Electoral Map Studio">
@@ -55,8 +55,10 @@
   <aside class="side right" id="sideRight" aria-label="State details and list"></aside>
 </main>
 <div class="footer-note">
-  Choose a presidential election from 1804 to 2024 and edit the result. House and Senate simulations are available in 2024 mode.
+  Choose a presidential election from 1804 to 2024 and edit the result. House and Senate simulations are available for 2024 and 2028.
+  The Wikipedia view turns any map into an election box. Portraits: Library of Congress.
   Your edits stay in this browser only (localStorage), per device.
+  Part of <a href="https://zachzc3.github.io/alternate-american-elections/">Alternate American Elections</a>.
 </div>
 
 <div class="map-tooltip" id="mapTooltip" role="tooltip" hidden></div>
@@ -64,7 +66,9 @@
 
 <script src="state_paths.js?v=20261209"></script>
 <script src="historical_elections.js?v=2"></script>
+<script src="election_details.js?v=1"></script>
+<script src="portraits.js?v=1"></script>
 <script src="county_swing.js?v=10"></script>
-<script src="app.js?v=20270102d"></script>
+<script src="app.js?v=20270102e"></script>
 </body>
 </html>
